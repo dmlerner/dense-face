@@ -234,7 +234,11 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   "Live Mandelbrot" slot > Empty. To stare at it full screen, brighter and at the display's own
   resolution, open **Mandelbrot** from the app list (mandel 1.2): same settings, same dive (it
   carries on from the face and back), screen kept on, face feed paused while it's open.
-  Design and numbers: docs/mandelbrot.md. **Colours** (mandel 1.5, magic-todo r96n): Colour (default)
+  Design and numbers: docs/mandelbrot.md. **Julia set** (mandel 1.7, magic-todo 00mm, the default):
+  instead of the dive, the whole Julia set J(c), slowly turning, with c gliding along just outside the
+  Mandelbrot set's edge, where Julia sets are spirals and filaments rather than blobs or dust; every
+  waypoint and the path to it is scored first. Mandelbrot settings > **Set** switches back to the dive.
+  **Colours** (mandel 1.5, magic-todo r96n): Colour (default)
   or Greyscale (each palette stop's luma), the background half of the face's greyscale mode: the face
   can't recolour a slot's image or tell another app its settings.
 

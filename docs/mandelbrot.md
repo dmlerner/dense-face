@@ -1,4 +1,4 @@
-# Mandelbrot background (live since Dense 3.1, magic-todo hfdm)
+# Mandelbrot / Julia background (live since Dense 3.1, magic-todo hfdm; Julia by default since mandel 1.7, 00mm)
 
 Alex (3.1): "I want the mandelbrot to be continually computing, not just the few frames we get
 currently. I should be able to just keep staring at it and have it keep being dynamic
@@ -22,10 +22,65 @@ WFF can't pass face settings to a data source. The same settings drive the full-
 
 | Setting | Options | Default |
 |---|---|---|
+| **Set** (mandel 1.7) | Julia (morphing), Mandelbrot (dive) | Julia |
 | **Rate** | Smooth (10 fps), Every second, Every minute, Still (one fresh frame per wake) | Smooth |
-| **Zoom speed** (seconds per 2× of zoom) | 1 s, 2 s, 5 s, 20 s, 1 min, 10 min | 2 s |
+| **Speed** (Mandelbrot: seconds per 2× of zoom; Julia: c moves 0.008/s ÷ this) | 1 s, 2 s, 5 s, 20 s, 1 min, 10 min | 2 s |
 
 Off: long-press the face > Edit > the "Live Mandelbrot" slot > Empty.
+
+## Julia set (mandel 1.7, magic-todo 00mm, 2026-11-29)
+
+Alex: "let's switch the mandelbrot for a Julia set but think about how to make sure that's
+interesting looking … dynamically pick the [c]".
+
+**What it does.** Since mandel 1.7 the background is the Julia set J(c) by default: the whole set,
+centred on 0, fitted to the disc, turning 360° per 200 s, while c glides slowly so the set morphs
+continuously and never repeats. Same palette, glow, rate and lifecycle as the Mandelbrot dive. The
+Mandelbrot dive is still there: Mandelbrot settings > Set > Mandelbrot.
+
+**What makes a Julia set interesting.** J(c) depends on where c sits relative to the Mandelbrot set M:
+deep inside M it is a black blob with a smooth edge; far outside it is sparse dust; right *outside* the
+boundary of M it is spirals and filaments whose points escape slowly, which the escape-speed palette
+turns into colour. Calibration sheet (`docs/screenshots/julia-calibration.png`, 20 values of c, made with
+`tools/mandelbrot/julia_proto.py`): the score below separates them cleanly. Colourful sets
+(−0.8+0.156i, 0.285+0.01i, −0.4+0.6i, −0.70176−0.3842i, −0.75+0.11i, 0.26) score 0.25–0.38;
+circles/blobs (0, 0.1+0.1i, −0.2, −0.5+0.3i, −0.75, −1) 0.08–0.13; dust (0.5+0.5i, −2+0.5i) 0.04–0.18;
+plain one-colour dendrites (i, −1.75) 0.11–0.20.
+
+**Score** (`JuliaProbe.scan`, pure Kotlin, double): a 24×24 grid over the standard framing
+(width 3.2), iterate z → z² + c up to 256; `nearFrac` = share of cells that escaped with a distance
+estimate under one cell, i.e. how much of the view is filament. Good ≥ 0.24, acceptable along a path ≥ 0.20.
+
+**Picking c dynamically** (`JuliaPilot`): c glides between waypoints, smoothstep-eased so it lingers on
+each one. The next waypoint is planned on the probe thread while the current glide runs
+(`JuliaPilot.plan`): up to 60 random tries within `clamp(8 × distance-to-M, 0.02, 0.2)` of the current c;
+a candidate must be outside M but within 0.02 of it (Mandelbrot distance estimate) and score ≥ 0.24, and
+the straight glide to it must stay outside M and score ≥ 0.20 at ¼, ½ and ¾. Of up to 8 that pass, it takes
+the best score weighted toward keeping the previous heading, so c travels along the boundary
+instead of jittering (prototype walk on M: `docs/screenshots/julia-walk-prototype.png`). If nothing passes
+it glides to one of six known-good seeds (or their mirror images); the soak never needed that. Start: a
+random seed.
+
+**Speed.** c moves at 0.008/s ÷ the Speed setting (default 2 s → 0.004/s, so a typical 0.02–0.08 hop
+takes 5–20 s). Measured on the prototype: a c step of 0.001–0.003 is a visible but gentle change, so at
+10 fps each frame moves c ~0.0004. A speed proportional to c's distance to M was tried and dropped: that
+distance spans 10⁻¹¹ to 10⁻², so it froze.
+
+**Framing.** Every 500 ms the probe rescores the current c and the width eases (3 s time constant) to fit
+the farthest on-set cell inside 92% of the disc, between 1.6 and 3.2.
+
+**Rendering.** `res/raw/julia.frag`: plain float32 iteration (the view is never deeper than the whole set,
+so no perturbation), z₀ = the pixel, derivative dz/dz₀ for the glow. `GlRenderer(julia = true)` loads it;
+the engine rebuilds the renderer when Set changes.
+
+**Tests.** `JuliaTest`: every seed scores good and the dull values above score below 0.20; a 2-hour soak
+at 10 fps: 974 waypoints, 0 fallbacks, 0% of frames below 0.20, c ranged over
+[−0.64, 0.48] × [−0.67, 0.94], width 2.95–3.2. Both shaders compile with the NDK's glslc (as ES 3.1).
+
+**Measured on the watch:** not yet; the watch was off adb at build time. Pebble `DENSE-eumlow` installs it
+and fills this in (face rendered/s, GPU ms, N_max, plan ms; viewer fps; screenshots).
+
+**Logs** (`LiveMandel`): `julia waypoint <c> in <ms>` per plan; stats lines show `julia c=… width=… near=…%`.
 
 ## How
 

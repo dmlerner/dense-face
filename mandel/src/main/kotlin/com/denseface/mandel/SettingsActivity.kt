@@ -17,6 +17,10 @@ object Settings {
     val RATES = listOf("smooth" to "Smooth (10 fps)", "second" to "Every second", "minute" to "Every minute", "still" to "Still (one per wake)")
     val SPEEDS = listOf(1.0 to "1 s per 2x", 2.0 to "2 s per 2x", 5.0 to "5 s per 2x", 20.0 to "20 s per 2x", 60.0 to "1 min per 2x", 600.0 to "10 min per 2x")
 
+    /** Which set the background shows (magic-todo 00mm: Julia is the default since mandel 1.7). */
+    val SETS = listOf(true to "Julia (morphing)", false to "Mandelbrot (dive)")
+    fun julia(c: Context) = prefs(c).getBoolean("julia", true)
+
     fun prefs(c: Context): SharedPreferences = c.getSharedPreferences("mandel", Context.MODE_PRIVATE)
     fun rate(c: Context) = prefs(c).getString("rate", "smooth")!!
     fun secPerOctave(c: Context) = prefs(c).getFloat("speed", 2f).toDouble()
@@ -54,9 +58,11 @@ class SettingsActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@SettingsActivity, ViewerActivity::class.java)) }
         }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         val p = Settings.prefs(this)
+        header("Set")
+        group(Settings.SETS, Settings.julia(this)) { p.edit().putBoolean("julia", it).apply() }
         header("Rate")
         group(Settings.RATES, Settings.rate(this)) { p.edit().putString("rate", it).apply() }
-        header("Zoom speed")
+        header("Speed")   // Mandelbrot: zoom rate; Julia: c moves 0.008/s divided by it
         group(Settings.SPEEDS, Settings.secPerOctave(this).toDouble()) { p.edit().putFloat("speed", it.toFloat()).apply() }
         header("Colours")
         group(Settings.COLOURS, Settings.grey(this)) { p.edit().putBoolean("grey", it).apply() }

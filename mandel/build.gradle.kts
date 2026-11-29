@@ -15,8 +15,8 @@ android {
         // nextevent's 36 only mirrors the face's WFF v4 requirement and nothing here needs it.
         minSdk = 33
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -27,6 +27,8 @@ class GlRenderer(
     private val window: Surface? = null,
     private val w: Int = faceSize(context),
     private val h: Int = w,
+    /** Draw the Julia set J(c) (julia.frag; render's cx, cy are c) instead of the Mandelbrot dive. */
+    val julia: Boolean = false,
 ) {
     private val app = context.applicationContext
     private var grey: Boolean? = null
@@ -78,7 +80,7 @@ class GlRenderer(
         check(surf != EGL14.EGL_NO_SURFACE) { "eglCreate*Surface" }
         check(EGL14.eglMakeCurrent(dpy, surf, surf, ctx)) { "eglMakeCurrent" }
 
-        val src = context.resources.openRawResource(R.raw.mandel).bufferedReader().use { it.readText() }
+        val src = context.resources.openRawResource(if (julia) R.raw.julia else R.raw.mandel).bufferedReader().use { it.readText() }
         prog = link(src)
         GLES30.glUseProgram(prog)
         val t = IntArray(1)
@@ -184,7 +186,8 @@ class GlRenderer(
     }
 
     /**
-     * Renders one frame. Pbuffer: blocks until the pixels are read back and returns them as a new Bitmap.
+     * Renders one frame: the Mandelbrot view centred on ([cx], [cy]), or with [julia] the set J([cx] + i[cy])
+     * centred on 0; either way the view is 3 * 2^-[z] wide. Pbuffer: blocks until the pixels are read back and returns them as a new Bitmap.
      * Window: waits for the GPU (so the governor sees the real cost), swaps, returns null.
      */
     fun render(cx: Double, cy: Double, z: Double, angle: Double): Bitmap? {
@@ -192,8 +195,8 @@ class GlRenderer(
         setScale(governor.scale)
         setPalette()
         val nMax = governor.nMax
-        val len = uploadOrbit(cx, cy, nMax)
-        GLES30.glUniform1i(u("uRefLen"), len)
+        if (julia) GLES30.glUniform2f(u("uC"), cx.toFloat(), cy.toFloat())
+        else GLES30.glUniform1i(u("uRefLen"), uploadOrbit(cx, cy, nMax))
         GLES30.glUniform1i(u("uMax"), nMax)
         val pitch = 3.0 * Math.pow(2.0, -z) / (2 * radius)
         GLES30.glUniform1f(u("uPitch"), pitch.toFloat())
