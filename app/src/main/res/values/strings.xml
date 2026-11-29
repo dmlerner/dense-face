@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dense</string>
+    <string name="theme">Color</string>
+    <string name="status">Status colours</string>
+    <string name="slot_top">Top</string>
+    <string name="slot_left">Left</string>
+    <string name="slot_background">Live Mandelbrot</string>
+    <string name="slot_bottom">Bottom (wide)</string>
+    <string name="slot_nw">Arc top left</string>
+    <string name="slot_ne">Arc top right</string>
+    <string name="slot_sw">Left of the time</string>
+    <string name="slot_se">Arc bottom right</string>
+</resources>

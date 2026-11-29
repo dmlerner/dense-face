@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.type.watch" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Tapping the complication opens Google Calendar; without this it's invisible to us (API 30+). -->
+    <queries>
+        <package android:name="com.google.android.calendar" />
+    </queries>
+
+    <application
+        android:label="Next event"
+        android:icon="@drawable/ic_event">
+        <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
+
+        <!-- Shown only when calendar access is missing (the complication says "Tap to allow"). -->
+        <activity
+            android:name=".PermissionActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <service
+            android:name=".NextEventService"
+            android:exported="true"
+            android:label="Next event with time"
+            android:icon="@drawable/ic_event"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,LONG_TEXT,SHORT_TEXT" />
+            <!-- 5 min (the shortest the system honours): picks up calendar edits and flips
+                 tomorrow's start time to today's range after midnight, drops "Tmrw" once that time
+                 passes today. One small query per update. -->
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="300" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
+                android:value="com.denseface" />
+        </service>
+        <!-- Dense 5.1: the next alarm, with minutes until it rings for the face's colour. -->
+        <service
+            android:name=".NextAlarmService"
+            android:exported="true"
+            android:label="Next alarm with countdown"
+            android:icon="@drawable/ic_alarm"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,SHORT_TEXT" />
+            <!-- The countdown is a dynamic value; this only backs up the broadcast below. -->
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="900" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
+                android:value="com.denseface" />
+        </service>
+        <!-- NEXT_ALARM_CLOCK_CHANGED is exempt from the implicit-broadcast limits. -->
+        <receiver android:name=".NextAlarmService$Changed" android:exported="true">
+            <intent-filter>
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
