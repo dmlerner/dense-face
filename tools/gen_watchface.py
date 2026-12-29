@@ -69,6 +69,39 @@ ACCENT = "[CONFIGURATION.theme.2]"
 TRACK = "[CONFIGURATION.theme.3]"
 BAD, MID, GOOD, COOL = (f"[CONFIGURATION.status.{i}]" for i in range(4))
 
+# Classy monochrome mode (6.3, magic-todo n05t, Alex: "classier looking by not having the vomit of
+# color like just straight black and white or maybe a little bit of grayscale ... toggle this easily
+# on the watch"): a single BooleanConfiguration ("Monochrome", first page of Edit) that overrides the
+# whole face with pure black OLED + 4 neutral grayscale tiers by visual hierarchy (not good/bad
+# status), hides any Mandelbrot/Julia background, and swaps Fitbit's green shoe for our monochrome one.
+MONO_HI = "#FFDCDCDC"     # hero: digital time, analog hands, next event title, in-event time, steps lap 2+
+MONO_PRI = "#FFC2C2C2"    # primary readouts: bezel corner values/icons, timer/stopwatch/unread/moved, moon lit
+MONO_ARC = "#FF9E9E9E"    # brushed-steel silver for filled bezel arcs, steps lap 1, timer ring, bars
+MONO_SEC = "#FF868686"    # secondary/structural: dates block, alarm time, event time/countdown, bezel extras
+MONO_TRACK = "#FF3A3A3A"  # subtle charcoal unfilled arc/ring/bar tracks
+
+
+def _one_child(xml: str, w: float, h: float) -> str:
+    """BooleanOption accepts one child element; wrap empty or multi-element XML in a Group."""
+    if not xml:
+        return f'<Group {a(name="e", x=0, y=0, width=1, height=1)}/>'
+    # Avoid a redundant wrapper Group when xml is already a single valid root element.
+    import xml.etree.ElementTree as ET
+    try:
+        ET.fromstring(xml)
+        return xml
+    except ET.ParseError:
+        return f'<Group {a(name="b", x=0, y=0, width=w, height=h)}>{xml}</Group>'
+
+
+def mono_switch(mono_xml: str, color_xml: str, w: float = W, h: float = W) -> str:
+    """Render mono_xml when Look is Monochrome, else color_xml."""
+    return (f'<Group {a(name="ms", x=0, y=0, width=w, height=h)}>'
+            f'<ListConfiguration id="mode">'
+            f'<ListOption id="mono">{_one_child(mono_xml, w, h)}</ListOption>'
+            f'<ListOption id="color">{_one_child(color_xml, w, h)}</ListOption>'
+            f'</ListConfiguration></Group>')
+
 
 def faded(part: str, alpha: str) -> str:
     """A single Part element (PartText / PartDraw / PartImage) with its alpha (0..1 expression) set."""
@@ -105,6 +138,9 @@ ARC_ICON = 30
 ARC_ICON_R = 194     # icon centre radius
 ARC_LABEL_SPAN = 60  # degrees from the 12 o'clock end that the icon + value may use
 ARC_LABEL_SPAN_BOTTOM = 45  # from 6 o'clock: further up, long values run into the calendar's lines
+PLUG_ICON = 28       # the earplug icon past NoiseDose's dB (6.2), and the size of its filter number
+PLUG_SIZE = 24
+PLUG_GAP = 1         # degrees between the dB, the icon and the number
 ARC_GAP = 4          # degrees left empty between neighbouring arcs
 # Steps arc (slot 6) past the goal (magic-todo zng9, Alex: "10K = one full lap, so 15K draws one and
 # a half laps"): Fitbit's GOAL_PROGRESS target is the goal (10000, set in the Fitbit app; STEPS_ARC_TYPES),
@@ -164,6 +200,18 @@ COUNTDOWN_RED, COUNTDOWN_GREEN = 15, 1440
 # from LEFT_GREEN (wrapping-up warning, on the same log scale as the countdown).
 LEFT_MAX = 525601
 LEFT_RED, LEFT_GREEN = 5, 60
+# 5.2 / Next event 1.6 (magic-todo s1by, Alex: "calendar complication should show the number of minutes and
+# hours even when I am close to the event ... and during an event it should show how long is left"):
+# (1) close to the event the line was blank: the nested Condition on the live value stopped drawing once
+# the value fell into a lower branch (see countdown()); the variants are alpha-gated now. (2) during an
+# event nothing showed on the watch because "left" needed a data update at the start. Now the source sends
+# ONE shape for a timed event, v = minutes until the start (live, negative after it), min = minus its
+# length, max COUNTDOWN_MAX, and the face draws "in <v>" while v >= 1, "<v - min> left" after the start.
+# LEFT_MAX data still draws (old sources). Next event also sets an alarm at each start/end to refresh.
+# 5.3 / Next event 1.7 (magic-todo hts5, Alex: "during an event the start time should still show instead
+# of just saying now but maybe we can color code to indicate that we are in the event"): the time line
+# reads "2:30 – 3:30 PM" before and during the event, and is drawn in the status COOL colour (blue) instead
+# of dim while you're in it (alpha-gated on the live value, like countdown()).
 # 5.1 (magic-todo r96n, Alex: "alarm icon should always be white (with the alarm time itself using color
 # coding to show how soon it is, same system as the calendar countdown)"): the top slot's default is
 # Dense's own Next alarm source (nextevent/NextAlarmService.kt; Clock's NextAlarmProviderService only
@@ -265,7 +313,8 @@ RECT_SLOTS = [
 #     no numeric month/day (1.4-1.6 had "11/15  W46  D319" under the calendar: it repeated the
 #     day/date slot and read as part of the calendar)
 #   bottom-left arc: the watch battery, like a slot arc, with a battery glyph and "82%" (BATT_ARC)
-#   right of the digital time: unread notifications, "✉" over the count, only when there are any
+#   left of the digital time: unread notifications, "✉" over the count, only when there are any (right
+#     of it until 5.9, which put the since-moved readout there, under the steps arc)
 # Weather extras (high/low, rain, UV index) are on the weather arc (WEATHER_EXTRA).
 INFO_H = 32
 SIDE_W, SIDE_INSET = 60, 58   # side readouts: width, and x of the left one (mirrored on the right)
@@ -313,8 +362,9 @@ TIMER_STROKE = 4
 _R, _CX, _CY = TIMER_RING
 SIDE_SLOT = (7, "slot_sw", _CX - _R, _CY - _R, 2 * _R, 2 * _R, "RANGED_VALUE SHORT_TEXT GOAL_PROGRESS MONOCHROMATIC_IMAGE SMALL_IMAGE",
              dict(sys="DAY_OF_WEEK", systype="SHORT_TEXT",
-                  p="com.intervaltimer/com.intervaltimer.complication.ComplicationService", ptype="RANGED_VALUE"))
-SIDE_TITLE, SIDE_TEXT = 21, 28   # inside the ring (26 / 31 over the bar)
+                  p="com.wearinterval/com.wearinterval.wearos.complication.IsolatedComplicationService", ptype="RANGED_VALUE"))
+SIDE_TITLE, SIDE_TEXT = 21, 28   # inside the ring (26 / 31 over the bar); values up to 4 chars ("0:55")
+SIDE_TEXT_5, SIDE_TEXT_LONG = 23, 18   # DENSE-9snnka: "29:54" (5 chars), "1:04:59" (6+); 28 ellipsized "29…"
 
 # The weather arc also carries today's high/low, chance of rain and UV index (always shown, "UV0" too)
 # from WFF's system weather, next to the source's value, along the bar: "☀ 59°  64/51 20% UV3". So weather lives in one place. The
@@ -392,6 +442,9 @@ TIME_HALO = 4
 HOUR_HAND = (105, 9)
 MINUTE_HAND = (165, 7)
 TEXT_HALO = 3
+# 7r0h: tried 4 diagonal copies instead of these 8 to speed up the cold load after Bedtime mode (README
+# "Bedtime-mode exit"): no faster on the watch within the noise (median 1.28 s vs 1.19 s over 10 cycles),
+# so the full halo stays.
 
 
 def halo_offsets(r: float, n: int = 8) -> list[tuple[int, int]]:
@@ -401,11 +454,23 @@ def halo_offsets(r: float, n: int = 8) -> list[tuple[int, int]]:
     return sorted(pts - {(0, 0)})
 
 
-def haloed(part, offsets=None) -> str:
+def haloed(part, offsets=None, mono: str | None = None, gw: float = W, gh: float = W) -> str:
     """part(dx, dy, color) -> a PartText. Black copies at the offsets behind the real one. WFF's
-    <Outline> validates but the renderer ignores it (a red test outline never showed)."""
+    <Outline> validates but the renderer ignores it (a red test outline never showed).
+    When mono is set, the black halo is shared once and only the foreground switches on Monochrome."""
     offsets = halo_offsets(TEXT_HALO) if offsets is None else offsets
-    return "".join(part(dx, dy, "#FF000000") for dx, dy in offsets) + part(0, 0, None)
+    halo = "".join(part(dx, dy, "#FF000000") for dx, dy in offsets)
+    fg = mono_switch(part(0, 0, mono), part(0, 0, None), gw, gh) if mono else part(0, 0, None)
+    return halo + fg
+
+
+def status_haloed(t: str, part, mono: str, colors=(BAD, MID, GOOD), gw: float = W, gh: float = W,
+                  offsets=None) -> str:
+    """Shared black halo once, then Monochrome single-color text vs 3-layer status-blended text."""
+    offsets = halo_offsets(TEXT_HALO) if offsets is None else offsets
+    halo = "".join(part(dx, dy, "#FF000000") for dx, dy in offsets)
+    color_fg = status(t, lambda c: part(0, 0, c), colors=colors)
+    return halo + mono_switch(part(0, 0, mono), color_fg, gw, gh)
 
 
 def a(**kw) -> str:
@@ -425,23 +490,25 @@ RANGED_FRAC = frac("[COMPLICATION.RANGED_VALUE_VALUE]", "[COMPLICATION.RANGED_VA
 GOAL_FRAC = f"clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] + 0.0001), 0, 1)"
 
 
-def text(x, y, w, h, expr, size, color, align="START", weight="NORMAL", lines=1) -> str:
+def text(x, y, w, h, expr, size, color, align="START", weight="NORMAL", lines=1,
+         mono: str | None = None, gw: float = W, gh: float = W) -> str:
     return haloed(lambda dx, dy, c: (
         f'<PartText {a(x=x + dx, y=y + dy, width=w, height=h)}>'
         f'<Text {a(align=align, ellipsis="TRUE", maxLines=lines)}>'
         f'<Font {a(family=FONT, size=size, color=c or color, weight=weight)}>'
         f'<Template>%s<Parameter {a(expression=expr)}/></Template>'
-        f'</Font></Text></PartText>'))
+        f'</Font></Text></PartText>'), mono=mono, gw=gw, gh=gh)
 
 
-def two_texts(x, y, w, h, first, second, size, color, align="START", weight="NORMAL") -> str:
+def two_texts(x, y, w, h, first, second, size, color, align="START", weight="NORMAL",
+              mono: str | None = None, gw: float = W, gh: float = W) -> str:
     """'first second' on one line (second is often empty, e.g. a missing title)."""
     return haloed(lambda dx, dy, c: (
         f'<PartText {a(x=x + dx, y=y + dy, width=w, height=h)}>'
         f'<Text {a(align=align, ellipsis="TRUE", maxLines=1)}>'
         f'<Font {a(family=FONT, size=size, color=c or color, weight=weight)}>'
         f'<Template>%s %s<Parameter {a(expression=first)}/><Parameter {a(expression=second)}/></Template>'
-        f'</Font></Text></PartText>'))
+        f'</Font></Text></PartText>'), mono=mono, gw=gw, gh=gh)
 
 
 def condition(cases: list[tuple[str, str]], default: str) -> str:
@@ -473,22 +540,27 @@ def comp(t: str, body: str, locked: str = "", always: str = "") -> str:
     return f'<Complication type="{t}">{body}{always}</Complication>'
 
 
-def icon(x, y, s, expr="[COMPLICATION.MONOCHROMATIC_IMAGE]", tint=TEXT) -> str:
-    tint_attr = {"tintColor": tint} if tint else {}
-    return (f'<PartImage {a(x=x, y=y, width=s, height=s, **tint_attr)}>'
-            f'<Image {a(resource=expr)}/></PartImage>')
+def icon(x, y, s, expr="[COMPLICATION.MONOCHROMATIC_IMAGE]", tint=TEXT,
+         mono: str | None = None, gw: float = W, gh: float = W) -> str:
+    def one(t_):
+        tint_attr = {"tintColor": t_} if t_ else {}
+        return (f'<PartImage {a(x=x, y=y, width=s, height=s, **tint_attr)}>'
+                f'<Image {a(resource=expr)}/></PartImage>')
+    return mono_switch(one(mono), one(tint), gw, gh) if (mono and tint) else one(tint)
 
 
-def hbar(x, y, w, h, fraction) -> str:
+def hbar(x, y, w, h, fraction, gw: float = W, gh: float = W) -> str:
     """Horizontal progress bar: dim track, accent fill whose width follows fraction."""
     r = h / 2
-    return (f'<PartDraw {a(x=x, y=y, width=w, height=h)}>'
-            f'<RoundRectangle {a(x=0, y=0, width=w, height=h, cornerRadiusX=r, cornerRadiusY=r)}>'
-            f'<Fill {a(color=TRACK)}/></RoundRectangle>'
-            f'<RoundRectangle {a(x=0, y=0, width=w, height=h, cornerRadiusX=r, cornerRadiusY=r)}>'
-            f'<Fill {a(color=ACCENT)}/>'
-            f'<Transform {a(target="width", value=f"clamp({fraction} * {w}, {h}, {w})")}/>'
-            f'</RoundRectangle></PartDraw>')
+    def draw(tr: str, acc: str) -> str:
+        return (f'<PartDraw {a(x=x, y=y, width=w, height=h)}>'
+                f'<RoundRectangle {a(x=0, y=0, width=w, height=h, cornerRadiusX=r, cornerRadiusY=r)}>'
+                f'<Fill {a(color=tr)}/></RoundRectangle>'
+                f'<RoundRectangle {a(x=0, y=0, width=w, height=h, cornerRadiusX=r, cornerRadiusY=r)}>'
+                f'<Fill {a(color=acc)}/>'
+                f'<Transform {a(target="width", value=f"clamp({fraction} * {w}, {h}, {w})")}/>'
+                f'</RoundRectangle></PartDraw>')
+    return mono_switch(draw(MONO_TRACK, MONO_ARC), draw(TRACK, ACCENT), gw, gh)
 
 
 def weighted_hbar(x, y, w, h) -> str:
@@ -503,23 +575,60 @@ def soon_t(m: str, red: float, green: float) -> str:
     return f"clamp(log({m} / {red}) / log({green / red}), 0, 1)"
 
 
-def countdown(x, y, w, h, left=False) -> str:
-    """'in 3d 4h' / 'in 2h 5m' / 'in 14m' from a countdown's RANGED_VALUE (minutes until the event
-    starts), coloured red at COUNTDOWN_RED minutes through amber to green at COUNTDOWN_GREEN; nothing
-    under a minute (started, or all-day). left=True: '1h 5m left' / '25m left' (minutes left in the
-    event you're in), red at LEFT_RED through green at LEFT_GREEN."""
-    m = "[COMPLICATION.RANGED_VALUE_VALUE]"
-    t = soon_t(m, *((LEFT_RED, LEFT_GREEN) if left else (COUNTDOWN_RED, COUNTDOWN_GREEN)))
-    fmt = (lambda s: f"{s} left") if left else (lambda s: f"in {s}")
+def gated(xml: str, alpha: str) -> str:
+    """Every PartText in xml with its alpha set to the (0..1) expression."""
+    return re.sub(r"<PartText .*?</PartText>", lambda m_: faded(m_.group(0), alpha), xml)
 
-    def line(template: str, params: list[str]) -> str:
-        part = lambda c, h_=True: info_text(x, y, w, fmt(template), params, c, size=COUNTDOWN_SIZE, h=h, halo=h_)
-        return status(t, part, plain=lambda c: part(c, False))
-    return condition([
-        (f"{m} >= 1440", line("%dd %dh", [f"floor({m} / 1440)", f"floor(({m} % 1440) / 60)"])),
-        (f"{m} >= 60", line("%dh %dm", [f"floor({m} / 60)", f"floor({m} % 60)"])),
-        (f"{m} >= 1", line("%dm", [f"floor({m})"])),
-    ], "")
+
+def countdown(x, y, w, h, signed=True, gw: float = W, gh: float = W) -> str:
+    """The third line of the bottom slot: 'in 2h 5m' / 'in 14m' while the event is ahead, '1h 5m left' /
+    '25m left' once it has begun. signed=True (5.2): the data is one RANGED_VALUE v = minutes until the
+    start, going negative after it, min = minus the event's length, so the minutes left are v - min: the
+    face flips by itself at the start, with no update. signed=False: the old LEFT_MAX data, v = minutes left.
+    Colours as before (red at COUNTDOWN_RED / LEFT_RED and less, green from COUNTDOWN_GREEN / LEFT_GREEN).
+    Every variant is drawn all the time with its alpha set from the value (gated), not picked by a nested
+    Condition: measured on the emulator (5.1), a Condition chain on the live value showed nothing after
+    the value crossed into a lower branch (1560 -> 130 min, 130 -> 40), i.e. all the way from a day out
+    down to the last minutes, while an alpha follows the value in every direction."""
+    v = "[COMPLICATION.RANGED_VALUE_VALUE]"
+    lo = "[COMPLICATION.RANGED_VALUE_MIN]"
+    kinds = [(f"{v} >= 1", v, False)] if signed else []
+    kinds.append((f"{v} < 0 && {v} - {lo} >= 1", f"({v} - {lo})", True) if signed else ("1 == 1", v, True))
+    halos, out, out_m = [], [], []
+    h_offs = halo_offsets(TEXT_HALO)
+    for gate, m, left in kinds:
+        t = soon_t(m, *((LEFT_RED, LEFT_GREEN) if left else (COUNTDOWN_RED, COUNTDOWN_GREEN)))
+        fmt = (lambda s_: f"{s_} left") if left else (lambda s_: f"in {s_}")
+        m_col = MONO_PRI if left else MONO_SEC
+        for rng, template, params in (
+                (f"{m} >= 1440", "%dd %dh", [f"floor({m} / 1440)", f"floor(({m} % 1440) / 60)"]),
+                (f"{m} >= 60 && {m} < 1440", "%dh %dm", [f"floor({m} / 60)", f"floor({m} % 60)"]),
+                (f"{m} >= 1 && {m} < 60", "%dm", [f"floor({m})"])):
+            g = f"(({gate}) && ({rng}) ? 1 : 0)"
+            ps = "".join(f'<Parameter {a(expression=p_)}/>' for p_ in params)
+            one = lambda dx, dy, c: (
+                f'<PartText {a(x=x + dx, y=y + dy, width=w, height=h)}>'
+                f'<Text align="CENTER" ellipsis="TRUE" maxLines="1">'
+                f'<Font {a(family=FONT, size=COUNTDOWN_SIZE, color=c)}>'
+                f'<Template>{fmt(template)}{ps}</Template></Font></Text></PartText>')
+            halos.append(gated("".join(one(dx, dy, "#FF000000") for dx, dy in h_offs), g))
+            colors = (BAD, MID, GOOD)
+            out.append(gated(one(0, 0, colors[0]), g))
+            for i, c in enumerate(colors[1:]):
+                out.append(gated(one(0, 0, c), f"{g} * clamp({len(colors) - 1} * {t} - {i}, 0, 1)"))
+            out_m.append(gated(one(0, 0, m_col), g))
+    if signed:  # the last minute before the start (0 < v < 1) and before the end: "in <1m" / "<1m left", red
+        for g, word in ((f"(({v} > 0 && {v} < 1) ? 1 : 0)", "in &lt;%dm"),
+                        (f"(({v} < 0 && {v} - {lo} > 0 && {v} - {lo} < 1) ? 1 : 0)", "&lt;%dm left")):
+            one = lambda dx, dy, c: (
+                f'<PartText {a(x=x + dx, y=y + dy, width=w, height=h)}>'
+                f'<Text align="CENTER" ellipsis="TRUE" maxLines="1">'
+                f'<Font {a(family=FONT, size=COUNTDOWN_SIZE, color=c)}>'
+                f'<Template>{word}<Parameter expression="1"/></Template></Font></Text></PartText>')
+            halos.append(gated("".join(one(dx, dy, "#FF000000") for dx, dy in h_offs), g))
+            out.append(gated(one(0, 0, BAD), g))
+            out_m.append(gated(one(0, 0, MONO_PRI), g))
+    return "".join(halos) + mono_switch("".join(out_m), "".join(out), gw, gh)
 
 
 def rect_slot(sid, name, x, y, w, full_h, types, pol, align="START", show_icon=True, idle=()) -> str:
@@ -537,20 +646,24 @@ def rect_slot(sid, name, x, y, w, full_h, types, pol, align="START", show_icon=T
     al = align if not show_icon else "START"
     main = sub = DIM if sid in SOFT_SLOTS else TEXT  # one shade per readout (SOFT_SLOTS)
     tint = TEXT if sid in ALARM_SLOTS else main       # the alarm's icon is always TEXT (5.1)
+    m_main = MONO_HI if sid in COUNTDOWN else (MONO_SEC if sid in SOFT_SLOTS else MONO_PRI)
+    m_sub = MONO_SEC
+    m_tint = MONO_PRI
     out = []
 
-    def T(x_, y_, w_, h_, expr, size, color):
-        return text(x_, y_, w_, h_, expr, size, color, align=al)
+    def T(x_, y_, w_, h_, expr, size, color, mono=None):
+        return text(x_, y_, w_, h_, expr, size, color, align=al, mono=mono, gw=w, gh=full_h)
 
-    def TT(x_, y_, w_, h_, first, second, size, color):
-        return two_texts(x_, y_, w_, h_, first, second, size, color, align=al)
+    def TT(x_, y_, w_, h_, first, second, size, color, mono=None):
+        return two_texts(x_, y_, w_, h_, first, second, size, color, align=al, mono=mono, gw=w, gh=full_h)
 
     # Idle words ("Start", "Set") show the source's icon instead, at about the size of a line of text.
     s_idle = min(h - 4, 40)
     idle_x = {"START": 0, "END": w - s_idle}.get(al, (w - s_idle) / 2)
     if sid in ALARM_SLOTS:  # the icon alone, centred on the face
         idle_x = C - x - s_idle / 2
-    idle_icon = icon(idle_x, ((L1_H if sid in LINE1_ONLY else h) - s_idle) / 2, s_idle, tint=tint)
+    idle_icon = icon(idle_x, ((L1_H if sid in LINE1_ONLY else h) - s_idle) / 2, s_idle, tint=tint,
+                     mono=m_tint, gw=w, gh=full_h)
     idle_expr = " || ".join(f'[COMPLICATION.TEXT] == "{word}"' for word in idle)
 
     def text_type(t: str, body: str) -> str:
@@ -560,26 +673,30 @@ def rect_slot(sid, name, x, y, w, full_h, types, pol, align="START", show_icon=T
 
     if one_line:
         line_y, line_h = (h - big - 8) / 2, big + 8
-        ic = icon(0, (h - s_icon) / 2, s_icon, tint=tint) if show_icon else ""
+        ic = icon(0, (h - s_icon) / 2, s_icon, tint=tint, mono=m_tint, gw=w, gh=full_h) if show_icon else ""
         # SHORT_TEXT / LONG_TEXT: icon, text, then the title in dim.
         for t in ("SHORT_TEXT", "LONG_TEXT"):
-            out.append(text_type(t, ic + TT(tx, line_y, tw, line_h, "[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]", big, main)))
+            out.append(text_type(t, ic + TT(tx, line_y, tw, line_h, "[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]", big, main, mono=m_main)))
         bar_h = 5
         for t, fr in (("RANGED_VALUE", RANGED_FRAC), ("GOAL_PROGRESS", GOAL_FRAC)):
             bar = (f'{ic}'
-                   f'{TT(tx, 0, tw, h - bar_h - 2, "[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]", big - 2, main)}'
-                   f'{hbar(tx, h - bar_h, tw, bar_h, fr)}')
+                   f'{TT(tx, 0, tw, h - bar_h - 2, "[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]", big - 2, main, mono=m_main)}'
+                   f'{hbar(tx, h - bar_h, tw, bar_h, fr, gw=w, gh=full_h)}')
             if t == "RANGED_VALUE" and sid in ALARM_SLOTS:
-                # The next alarm (ALARM_MAX): white icon, the time coloured by how soon it rings.
+                # The next alarm (ALARM_MAX): white icon, the time coloured by how soon it rings (soft grey in Monochrome).
                 soon = soon_t("[COMPLICATION.RANGED_VALUE_VALUE]", COUNTDOWN_RED, COUNTDOWN_GREEN)
-                part = lambda c, halo=True: info_text(tx, line_y, tw, "%s", ["[COMPLICATION.TEXT]"], c,
-                                                      align="START", size=big, h=line_h, halo=halo)
-                alarm = ic + status(soon, part, plain=lambda c: part(c, False))
+                part = lambda dx, dy, c: (
+                    f'<PartText {a(x=tx + dx, y=line_y + dy, width=tw, height=line_h)}>'
+                    f'<Text {a(align="START", ellipsis="TRUE", maxLines=1)}>'
+                    f'<Font {a(family=FONT, size=big, color=c)}>'
+                    f'<Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>'
+                    f'</Font></Text></PartText>')
+                alarm = ic + status_haloed(soon, part, MONO_SEC, gw=w, gh=full_h)
                 alarm = condition([(idle_expr, idle_icon)], alarm)
                 bar = condition([(f"[COMPLICATION.RANGED_VALUE_MAX] == {ALARM_MAX}", alarm)], bar)
             out.append(comp(t, bar))
         out.append(comp("WEIGHTED_ELEMENTS", f'{ic}'
-                        f'{TT(tx, 0, tw, h - 7, "[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]", big - 2, main)}'
+                        f'{TT(tx, 0, tw, h - 7, "[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]", big - 2, main, mono=m_main)}'
                         f'{weighted_hbar(tx, h - 5, tw, 5)}'))
     else:
         l1_h = L1_H
@@ -587,33 +704,40 @@ def rect_slot(sid, name, x, y, w, full_h, types, pol, align="START", show_icon=T
         l2_h = h - l1_h
         # Line 2 (and a bar) may be narrower than line 1 (L2_INSET), where the circle narrows.
         lx, lw = tx + L2_INSET.get(sid, 0), tw - 2 * L2_INSET.get(sid, 0)
-        ic = icon(0, (l1_h - s_icon) / 2, s_icon, tint=tint) if show_icon else ""
+        ic = icon(0, (l1_h - s_icon) / 2, s_icon, tint=tint, mono=m_tint, gw=w, gh=full_h) if show_icon else ""
         # Line 1: icon + main text. Line 2: title (dim), across the full width.
-        title = T(lx, l2_y, lw, l2_h, "[COMPLICATION.TITLE]", small, sub)
-        body = ic + T(tx, 0, w - tx, l1_h, "[COMPLICATION.TEXT]", big, main) + title
+        title = T(lx, l2_y, lw, l2_h, "[COMPLICATION.TITLE]", small, sub, mono=m_sub)
+        body = ic + T(tx, 0, w - tx, l1_h, "[COMPLICATION.TEXT]", big, main, mono=m_main) + title
         if sid in LINE1_ONLY:
             body = condition([(f'[COMPLICATION.TITLE] == "{LINE1_ONLY[sid]}"',
-                               ic + T(tx, 0, tw, l1_h, "[COMPLICATION.TEXT]", big, DIM))], body)
+                               ic + T(tx, 0, tw, l1_h, "[COMPLICATION.TEXT]", big, DIM, mono=MONO_SEC))], body)
         for t in ("SHORT_TEXT", "LONG_TEXT"):
             out.append(text_type(t, body))
         bar_h = 6
         for t, fr in (("RANGED_VALUE", RANGED_FRAC), ("GOAL_PROGRESS", GOAL_FRAC)):
-            bar = (f'{ic}{T(tx, 0, tw, l1_h, "[COMPLICATION.TEXT]", big, main)}'
-                   f'{T(lx, l2_y - 2, lw, l2_h - bar_h - 2, "[COMPLICATION.TITLE]", small - 2, sub)}'
-                   f'{hbar(lx, h - bar_h, lw, bar_h, fr)}')
+            bar = (f'{ic}{T(tx, 0, tw, l1_h, "[COMPLICATION.TEXT]", big, main, mono=m_main)}'
+                   f'{T(lx, l2_y - 2, lw, l2_h - bar_h - 2, "[COMPLICATION.TITLE]", small - 2, sub, mono=m_sub)}'
+                   f'{hbar(lx, h - bar_h, lw, bar_h, fr, gw=w, gh=full_h)}')
             if t == "RANGED_VALUE" and sid in COUNTDOWN:
-                cd = lambda left: body + countdown((w - COUNTDOWN_W) / 2, h, COUNTDOWN_W, COUNTDOWN[sid], left)
-                bar = condition([(f"[COMPLICATION.RANGED_VALUE_MAX] == {COUNTDOWN_MAX}", cd(False)),
-                                 (f"[COMPLICATION.RANGED_VALUE_MAX] == {LEFT_MAX}", cd(True))], bar)
+                # 5.3: while you're in the event (v < 0, live, no update needed) its time line is COOL
+                # (bright white in Monochrome) instead of dim; LEFT_MAX data is only ever sent during one.
+                v = "[COMPLICATION.RANGED_VALUE_VALUE]"
+                live = T(lx, l2_y, lw, l2_h, "[COMPLICATION.TITLE]", small, COOL, mono=MONO_HI)
+                body_live = {True: ic + T(tx, 0, w - tx, l1_h, "[COMPLICATION.TEXT]", big, main, mono=m_main)
+                             + gated(title, f"({v} < 0 ? 0 : 1)") + gated(live, f"({v} < 0 ? 1 : 0)"),
+                             False: ic + T(tx, 0, w - tx, l1_h, "[COMPLICATION.TEXT]", big, main, mono=m_main) + live}
+                cd = lambda signed: body_live[signed] + countdown((w - COUNTDOWN_W) / 2, h, COUNTDOWN_W, COUNTDOWN[sid], signed, gw=w, gh=full_h)
+                bar = condition([(f"[COMPLICATION.RANGED_VALUE_MAX] == {COUNTDOWN_MAX}", cd(True)),
+                                 (f"[COMPLICATION.RANGED_VALUE_MAX] == {LEFT_MAX}", cd(False))], bar)
             out.append(comp(t, bar))
         out.append(comp("WEIGHTED_ELEMENTS", f'{ic}'
-                        f'{T(tx, 0, tw, l1_h, "[COMPLICATION.TEXT]", big, main)}'
-                        f'{T(lx, l2_y - 2, lw, l2_h - 8, "[COMPLICATION.TITLE]", small - 2, sub)}'
+                        f'{T(tx, 0, tw, l1_h, "[COMPLICATION.TEXT]", big, main, mono=m_main)}'
+                        f'{T(lx, l2_y - 2, lw, l2_h - 8, "[COMPLICATION.TITLE]", small - 2, sub, mono=m_sub)}'
                         f'{weighted_hbar(lx, h - 6, lw, 6)}'))
 
     m = min(w, h) - 4
     out.append(f'<Complication type="MONOCHROMATIC_IMAGE">'
-               f'{icon((w - m) / 2, (h - m) / 2, m, tint=tint)}</Complication>')
+               f'{icon((w - m) / 2, (h - m) / 2, m, tint=tint, mono=m_tint, gw=w, gh=full_h)}</Complication>')
     out.append(f'<Complication type="SMALL_IMAGE">'
                f'{icon((w - m) / 2, (h - m) / 2, m, "[COMPLICATION.SMALL_IMAGE]", tint=None)}</Complication>')
     out = [o for o in out if o.split('"')[1] in types.split()]
@@ -632,6 +756,7 @@ SAMPLE = False
 DIAG = ""  # --diag: long-press bisection builds (DENSE-2n0m48)
 DEFAULT_THEME = THEMES[0][0]
 DEFAULT_STATUS = "on"
+DEFAULT_MODE = "color"
 SAMPLE_TYPES: dict = {}
 WEATHER_AVAILABLE = "[WEATHER.IS_AVAILABLE] == 1"  # --force-weather: always (emulators have no weather)
 SAMPLE_PERSONAS = {  # real provider -> (persona service, normal type)
@@ -643,17 +768,18 @@ SAMPLE_PERSONAS = {  # real provider -> (persona service, normal type)
     "OffloadableStepsComplicationDataSourceService": ("Steps", "GOAL_PROGRESS"),
     "com.google.android.apps.weather/com.google.android.wearable.weather.pixel.ui."
     "complications.currentweather.CWComplicationService": ("Weather", "RANGED_VALUE"),
-    "com.intervaltimer/com.intervaltimer.complication.ComplicationService": ("Timer", "RANGED_VALUE"),
+    "com.wearinterval/com.wearinterval.wearos.complication.IsolatedComplicationService": ("Timer", "RANGED_VALUE"),
 }
 
 
-def parse_args() -> None:
-    global SAMPLE, SAMPLE_TYPES, DEFAULT_THEME, DEFAULT_STATUS, WEATHER_AVAILABLE, DIAG, ALARM_RESET
+def parse_args() -> bool:
+    global SAMPLE, SAMPLE_TYPES, DEFAULT_THEME, DEFAULT_STATUS, DEFAULT_MODE, WEATHER_AVAILABLE, DIAG, ALARM_RESET
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample", action="store_true", help="use the sampledata personas as default providers")
     ap.add_argument("--theme", choices=[t[0] for t in THEMES], help="default color theme (for previews)")
     ap.add_argument("--status", choices=[t[0] for t in STATUS], help="default status colours (for previews)")
+    ap.add_argument("--mono", action="store_true", help="default Monochrome toggle ON (for previews)")
     ap.add_argument("--sample-types", help="7 comma-separated types, slot order top,left,bottom,nw,ne,se,timer")
     ap.add_argument("--force-weather", action="store_true", help="preview: draw the weather extras even without weather data")
     ap.add_argument("--fake-sky", metavar="HI,LO,RAIN,UV,SUNSET_MIN,MOON_POS[,TEMP[,CONDITION]]",
@@ -668,6 +794,9 @@ def parse_args() -> None:
     ap.add_argument("--alarm-reset", action="store_true",
                     help="one-off install (5.1): the top slot takes only RANGED_VALUE, so the watch drops its saved "
                          "Clock alarm (SHORT_TEXT) and falls back to the default, Next alarm; then install the normal build")
+    ap.add_argument("--pretty", action="store_true",
+                    help="indented XML for reading/diffing (the default is compact: the runtime parses every "
+                         "byte on each cold load, e.g. when Bedtime mode ends; magic-todo 7r0h)")
     a_ = ap.parse_args()
     ALARM_RESET = a_.alarm_reset
     DIAG = a_.diag or ""
@@ -686,11 +815,14 @@ def parse_args() -> None:
     SAMPLE = a_.sample
     DEFAULT_THEME = a_.theme or DEFAULT_THEME
     DEFAULT_STATUS = a_.status or DEFAULT_STATUS
+    if a_.mono:
+        DEFAULT_MODE = "mono"
     if a_.sample_types:
         types = a_.sample_types.split(",")
         if len(types) != 7:
             ap.error("--sample-types needs 7 entries")
         SAMPLE_TYPES = dict(zip(SAMPLE_PERSONAS, types))
+    return a_.pretty
 
 
 def policy(p: dict) -> str:
@@ -729,8 +861,10 @@ class ArcKit:
                 f'{stroke}{transform}</Arc></PartDraw>')
 
     def track(self) -> str:  # ambient: only the filled part stays lit
-        return self.arc(f'<Stroke {a(color=TRACK, thickness=ARC_STROKE, cap="ROUND")}/>', self.s, self.e,
-                        ambient=False)
+        return mono_switch(
+            self.arc(f'<Stroke {a(color=MONO_TRACK, thickness=ARC_STROKE, cap="ROUND")}/>', self.s, self.e, ambient=False),
+            self.arc(f'<Stroke {a(color=TRACK, thickness=ARC_STROKE, cap="ROUND")}/>', self.s, self.e, ambient=False),
+        )
 
     def fill(self, fr: str, color: str = ACCENT) -> str:
         # Grows from the 12/6 o'clock end: start as an empty arc there and move the far angle.
@@ -864,8 +998,11 @@ CONDITION_GLYPHS = [("([WEATHER.CONDITION] == 1 || [WEATHER.CONDITION] == 8) && 
 
 def condition_glyph(k: "ArcKit") -> str:
     cond = src("[WEATHER.CONDITION]")
-    return condition([(e.replace("[WEATHER.CONDITION]", cond), k.at_icon(g(c))) for e, g, c in CONDITION_GLYPHS],
-                     k.at_icon(cloud_glyph(DIM)))
+    color_g = condition([(e.replace("[WEATHER.CONDITION]", cond), k.at_icon(g(c))) for e, g, c in CONDITION_GLYPHS],
+                        k.at_icon(cloud_glyph(DIM)))
+    mono_g = condition([(e.replace("[WEATHER.CONDITION]", cond), k.at_icon(g(MONO_PRI))) for e, g, _ in CONDITION_GLYPHS],
+                       k.at_icon(cloud_glyph(MONO_SEC)))
+    return mono_switch(mono_g, color_g)
 
 
 # The steps goal behind [STEP_COUNT] (locked watch): the system's own, else Fitbit's 10,000.
@@ -880,10 +1017,14 @@ def steps_builtin(k: "ArcKit", d0: float, span: float) -> str:
     n = src("[STEP_COUNT]")
     fr = f"clamp({n} / {STEP_GOAL}, 0, 1)"
     th = f"floor({n} / 1000)"
-    count = condition([(f"{n} >= 1000",
-                        status(fr, lambda c: k.circ("%d,%03d", [th, f"{n} - {th} * 1000"], d0, span, color=c)))],
-                      status(fr, lambda c: k.circ("%d", [n], d0, span, color=c)))
-    return condition([(f"{n} > 0", laps(k, n, "0", STEP_GOAL, track=False) + k.at_icon(shoe_glyph()) + count)], "")
+    count_c = condition([(f"{n} >= 1000",
+                          status(fr, lambda c: k.circ("%d,%03d", [th, f"{n} - {th} * 1000"], d0, span, color=c)))],
+                        status(fr, lambda c: k.circ("%d", [n], d0, span, color=c)))
+    count_m = condition([(f"{n} >= 1000",
+                          k.circ("%d,%03d", [th, f"{n} - {th} * 1000"], d0, span, color=MONO_PRI))],
+                        k.circ("%d", [n], d0, span, color=MONO_PRI))
+    shoe = mono_switch(k.at_icon(shoe_glyph(MONO_PRI)), k.at_icon(shoe_glyph()))
+    return condition([(f"{n} > 0", laps(k, n, "0", STEP_GOAL, track=False) + shoe + mono_switch(count_m, count_c))], "")
 
 
 def weather_builtin(k: "ArcKit", d0: float) -> str:
@@ -893,8 +1034,14 @@ def weather_builtin(k: "ArcKit", d0: float) -> str:
     temp = src("[WEATHER.TEMPERATURE]")
     hi, lo = (src(p_) for p_ in WEATHER_EXTRA[1])
     t = temp_t(temp)
-    now = status(t, lambda c: k.circ("%d°", [temp], d0, WEATHER_MAIN, ellipsis=False, color=c))
-    fill = status(t, lambda c: k.fill(frac(temp, lo, hi), c))
+    now = mono_switch(
+        k.circ("%d°", [temp], d0, WEATHER_MAIN, ellipsis=False, color=MONO_PRI),
+        status(t, lambda c: k.circ("%d°", [temp], d0, WEATHER_MAIN, ellipsis=False, color=c)),
+    )
+    fill = mono_switch(
+        k.fill(frac(temp, lo, hi), MONO_ARC),
+        status(t, lambda c: k.fill(frac(temp, lo, hi), c)),
+    )
     return condition([(WEATHER_AVAILABLE, fill + condition_glyph(k) + now)], "")
 
 
@@ -915,9 +1062,37 @@ def laps(k: "ArcKit", value: str, lo: str, hi: str, track: bool = True) -> str:
     def part(color: str) -> str:  # no dot right at the start of a new lap
         return condition([(f"{f} > 0.004", k.fill(f, color))], "")
 
-    return condition([(f"{t} < 1", (k.track() if track else "") + status(t, lambda c: k.fill(t, c))),
-                      (f"{odd} == 1", full(GOOD) + part(COOL))],
-                     full(COOL) + part(GOOD))
+    tr_c = k.arc(f'<Stroke {a(color=TRACK, thickness=ARC_STROKE, cap="ROUND")}/>', k.s, k.e, ambient=False) if track else ""
+    tr_m = k.arc(f'<Stroke {a(color=MONO_TRACK, thickness=ARC_STROKE, cap="ROUND")}/>', k.s, k.e, ambient=False) if track else ""
+    color_laps = condition([(f"{t} < 1", tr_c + status(t, lambda c: k.fill(t, c))),
+                            (f"{odd} == 1", full(GOOD) + part(COOL))],
+                           full(COOL) + part(GOOD))
+    mono_laps = condition([(f"{t} < 1", tr_m + k.fill(t, MONO_ARC)),
+                           (f"{odd} == 1", full(MONO_ARC) + part(MONO_HI))],
+                          full(MONO_HI) + part(MONO_ARC))
+    return mono_switch(mono_laps, color_laps)
+
+
+def plug_badge(k: "ArcKit", span: float) -> str:
+    """Earplugs in (6.2, magic-todo 2r9v, Alex: "an icon that shows if we have ear plugs in and which
+    kind, no ear plugs no icon ... right by the decibel measurement ... a little bit counterclockwise
+    from it"): NoiseDose's icon (flanged or foam) just past the dB digits, then its title, the filter's
+    number ("15"), smaller and in the plain text colour (the level is
+    coloured) so it doesn't read as a level. Plugs out: it sends neither, so
+    nothing is drawn. The icon's place follows the number of digits; at 100 dB
+    and up at the ear (never seen with plugs in) the number is left out, it would run into the envelope."""
+    def at(n: int) -> str:
+        half = deg_of(PLUG_ICON / 2)
+        d = 14 + n * deg_of(20) + PLUG_GAP + half
+        g = math.radians(k.near + k.away * d)
+        x, y = C + ARC_ICON_R * math.sin(g), C - ARC_ICON_R * math.cos(g)
+        number = mono_switch(
+            k.circ("%s", ["[COMPLICATION.TITLE]"], d + half + PLUG_GAP, span, PLUG_SIZE, color=MONO_SEC),
+            k.circ("%s", ["[COMPLICATION.TITLE]"], d + half + PLUG_GAP, span, PLUG_SIZE),
+        )
+        return icon(x - PLUG_ICON / 2, y - PLUG_ICON / 2, PLUG_ICON, mono=MONO_PRI) + (number if n < 3 else "")
+    n = "textLength([COMPLICATION.TEXT])"
+    return condition([(f"{n} >= 3", at(3)), (f"{n} == 2", at(2))], at(1))
 
 
 def arc_slot(sid, name, start, end, types, pol, show_icon=True, weather=False, glyph=None,
@@ -927,9 +1102,15 @@ def arc_slot(sid, name, start, end, types, pol, show_icon=True, weather=False, g
     the arc keeps counting in laps (laps())."""
     k = ArcKit(start, end)
     if show_icon:
-        ic = icon(k.ix - ARC_ICON / 2, k.iy - ARC_ICON / 2, ARC_ICON)
+        if steps:
+            # Fitbit's shoe drawable is baked green and ignores soft-white tint; in Monochrome,
+            # draw our own monochrome shoe_glyph so zero stray green leaks onto the face.
+            ic = mono_switch(k.at_icon(shoe_glyph(MONO_PRI)),
+                             icon(k.ix - ARC_ICON / 2, k.iy - ARC_ICON / 2, ARC_ICON))
+        else:
+            ic = icon(k.ix - ARC_ICON / 2, k.iy - ARC_ICON / 2, ARC_ICON, mono=MONO_PRI)
     elif glyph:
-        ic = k.at_icon(GLYPHS[glyph]())
+        ic = mono_switch(k.at_icon(GLYPHS[glyph](MONO_PRI)), k.at_icon(GLYPHS[glyph]()))
     else:
         ic = ""
 
@@ -937,35 +1118,46 @@ def arc_slot(sid, name, start, end, types, pol, show_icon=True, weather=False, g
     main = ("%s", ["[COMPLICATION.TEXT]"]) if show_icon else ("%s %s", ["[COMPLICATION.TEXT]", "[COMPLICATION.TITLE]"])
     d0 = 14 if (show_icon or glyph) else 3
     span = k.label_span()
-    label = k.circ(*main, d0, span)
+    label = mono_switch(k.circ(*main, d0, span, color=MONO_PRI), k.circ(*main, d0, span))
     if weather:
         ic = weather_icon(k) if show_icon else ic
         # The value keeps the first stretch; high/low and rain take the rest, a little smaller.
-        now = status(temp_t(src("[WEATHER.TEMPERATURE]")),
-                     lambda c: k.circ(*main, d0, WEATHER_MAIN, ellipsis=False, color=c))
+        now = mono_switch(
+            k.circ(*main, d0, WEATHER_MAIN, ellipsis=False, color=MONO_PRI),
+            status(temp_t(src("[WEATHER.TEMPERATURE]")),
+                   lambda c: k.circ(*main, d0, WEATHER_MAIN, ellipsis=False, color=c)),
+        )
         label = condition([(WEATHER_AVAILABLE, now)], label)
     label = ic + label
     # Steps (4.0): the count in the same red-to-green as its arc's first lap, green past the goal.
-    progress_label = (lambda fr: ic + status(fr, lambda c: k.circ(*main, d0, span, color=c))) if steps else (lambda fr: label)
+    progress_label = (lambda fr: ic + mono_switch(
+        k.circ(*main, d0, span, color=MONO_PRI),
+        status(fr, lambda c: k.circ(*main, d0, span, color=c)),
+    )) if steps else (lambda fr: label)
     if noise:
         # 4.1 (Alex: "volume obviously should be colored"): NoiseDose's text is the 5-minute level in dB,
         # coloured green to NOISE_GREEN dB, amber between, red from NOISE_RED (NIOSH's 85); the arc
         # (budget left) green when full, red when used up.
         db_t = f"(1 - clamp(({text_number('[COMPLICATION.TEXT]')} - {NOISE_GREEN}) / {NOISE_RED - NOISE_GREEN}, 0, 1))"
-        label = ic + status(db_t, lambda c: k.circ(*main, d0, span, color=c))
+        # Only the text: the title is the earplug filter's number, drawn by plug_badge.
+        label = (ic + mono_switch(
+            k.circ("%s", ["[COMPLICATION.TEXT]"], d0, span, color=MONO_PRI),
+            status(db_t, lambda c: k.circ("%s", ["[COMPLICATION.TEXT]"], d0, span, color=c)),
+        ) + plug_badge(k, span))
         progress_label = lambda fr: label
 
-    ranged, goal = k.track() + k.fill(RANGED_FRAC), k.track() + k.fill(GOAL_FRAC)
+    ranged = k.track() + mono_switch(k.fill(RANGED_FRAC, MONO_ARC), k.fill(RANGED_FRAC))
+    goal = k.track() + mono_switch(k.fill(GOAL_FRAC, MONO_ARC), k.fill(GOAL_FRAC))
     if weather:
         # 4.2 (Alex: "color the temperature bar the way we always color temperatures"): the weather
         # arc's fill in the current temperature's colour (temp_t), the accent without weather data.
         def temp_fill(fr: str) -> str:
             now = status(temp_t(src("[WEATHER.TEMPERATURE]")), lambda c: k.fill(fr, c))
-            return k.track() + condition([(WEATHER_AVAILABLE, now)], k.fill(fr))
+            return k.track() + mono_switch(k.fill(fr, MONO_ARC), condition([(WEATHER_AVAILABLE, now)], k.fill(fr)))
         ranged, goal = temp_fill(RANGED_FRAC), temp_fill(GOAL_FRAC)
     if noise:
-        ranged = k.track() + status(RANGED_FRAC, lambda c: k.fill(RANGED_FRAC, c))
-        goal = k.track() + status(GOAL_FRAC, lambda c: k.fill(GOAL_FRAC, c))
+        ranged = k.track() + mono_switch(k.fill(RANGED_FRAC, MONO_ARC), status(RANGED_FRAC, lambda c: k.fill(RANGED_FRAC, c)))
+        goal = k.track() + mono_switch(k.fill(GOAL_FRAC, MONO_ARC), status(GOAL_FRAC, lambda c: k.fill(GOAL_FRAC, c)))
     if steps:
         ranged = laps(k, "[COMPLICATION.RANGED_VALUE_VALUE]", "[COMPLICATION.RANGED_VALUE_MIN]",
                       "[COMPLICATION.RANGED_VALUE_MAX]")
@@ -993,10 +1185,13 @@ def battery_arc() -> str:
     k = ArcKit(*BATT_ARC)
     t = f"clamp(([BATTERY_PERCENT] - {BATT_RED}) / {BATT_GREEN - BATT_RED}, 0, 1)"
     # No ellipsis: at most "100%", and at size 34 WFF ellipsized it to "10…" with room to spare.
-    parts = (status(t, lambda c: k.fill("clamp([BATTERY_PERCENT] / 100, 0, 1)", c))
-             + status(t, lambda c: k.at_icon(battery_glyph(c, 0, 7)))
-             + status(t, lambda c: k.circ("%d%%", ["[BATTERY_PERCENT]"], 14, k.label_span(), color=c, ellipsis=False)))
-    return f'<Group {a(name="battery", x=0, y=0, width=W, height=W)}>{k.track()}{parts}</Group>'
+    color_parts = (status(t, lambda c: k.fill("clamp([BATTERY_PERCENT] / 100, 0, 1)", c))
+                   + status(t, lambda c: k.at_icon(battery_glyph(c, 0, 7)))
+                   + status(t, lambda c: k.circ("%d%%", ["[BATTERY_PERCENT]"], 14, k.label_span(), color=c, ellipsis=False)))
+    mono_parts = (k.fill("clamp([BATTERY_PERCENT] / 100, 0, 1)", MONO_ARC)
+                  + k.at_icon(battery_glyph(MONO_PRI, 0, 7))
+                  + k.circ("%d%%", ["[BATTERY_PERCENT]"], 14, k.label_span(), color=MONO_PRI, ellipsis=False))
+    return f'<Group {a(name="battery", x=0, y=0, width=W, height=W)}>{k.track()}{mono_switch(mono_parts, color_parts)}</Group>'
 
 
 def sunset_minutes() -> str:
@@ -1092,7 +1287,11 @@ def weather_extras(k: "ArcKit") -> str:
     t = f"(1 - clamp({src(RAIN)} / 100, 0, 1))"
     glyph = status(t, lambda c: k.glyph_at(RAIN_GLYPH_D, lambda x, y: rain_glyph(x, y, c), RAIN_GLYPH_W, RAIN_GLYPH_H))
     rain = status(t, lambda c: k.circ("%d%%", [src(RAIN)], RAIN_GLYPH_D + gh + GLYPH_GAP, WEATHER_SPAN, size, color=c))
-    return hilo + glyph + rain
+    mono_all = (k.circ("%d/", [hi], WEATHER_MAIN + 1, HILO_SPLIT_D, size, color=MONO_SEC, against_d1=True)
+                + k.circ("%d", [lo], HILO_SPLIT_D, RAIN_GLYPH_D - gh - GLYPH_GAP, size, color=MONO_SEC)
+                + k.glyph_at(RAIN_GLYPH_D, lambda x, y: rain_glyph(x, y, MONO_SEC), RAIN_GLYPH_W, RAIN_GLYPH_H)
+                + k.circ("%d%%", [src(RAIN)], RAIN_GLYPH_D + gh + GLYPH_GAP, WEATHER_SPAN, size, color=MONO_SEC))
+    return mono_switch(mono_all, hilo + glyph + rain)
 
 
 # 4.0: the weather icon tinted by WFF's own current condition ([WEATHER.CONDITION]): sun amber by day,
@@ -1106,7 +1305,10 @@ WEATHER_TINTS = [("([WEATHER.CONDITION] == 1 || [WEATHER.CONDITION] == 8) && [WE
 
 def weather_icon(k: "ArcKit") -> str:
     ic = lambda tint: icon(k.ix - ARC_ICON / 2, k.iy - ARC_ICON / 2, ARC_ICON, tint=tint)
-    return condition([(f"{WEATHER_AVAILABLE} && ({e})", ic(c)) for e, c in WEATHER_TINTS], ic(TEXT))
+    color_ic = condition([(f"{WEATHER_AVAILABLE} && ({e})", ic(c)) for e, c in WEATHER_TINTS], ic(TEXT))
+    cloudy = "[WEATHER.CONDITION] == 2 || [WEATHER.CONDITION] == 3 || [WEATHER.CONDITION] == 13"
+    mono_ic = condition([(f"{WEATHER_AVAILABLE} && ({cloudy})", ic(MONO_SEC))], ic(MONO_PRI))
+    return mono_switch(mono_ic, color_ic)
 
 
 def moon() -> str:
@@ -1121,8 +1323,10 @@ def moon() -> str:
 
     def disc(color: str, d: float) -> str:
         return f'<Ellipse {a(x=hw - d / 2, y=hw - d / 2, width=d, height=d)}>{fill_(color)}</Ellipse>'
-    lit_half = (f'<Arc {a(centerX=hw, centerY=hw, width=r, height=r, startAngle=0, endAngle=180)}>'
-                f'<Stroke {a(color=TEXT, thickness=r, cap="BUTT")}/>'
+
+    def lit_half(color: str) -> str:
+        return (f'<Arc {a(centerX=hw, centerY=hw, width=r, height=r, startAngle=0, endAngle=180)}>'
+                f'<Stroke {a(color=color, thickness=r, cap="BUTT")}/>'
                 f'<Transform {a(target="startAngle", value=f"{waning} ? 180 : 0")}/>'
                 f'<Transform {a(target="endAngle", value=f"{waning} ? 360 : 180")}/></Arc>')
 
@@ -1132,11 +1336,14 @@ def moon() -> str:
                 f'<Transform {a(target="width", value=f"clamp(2 * {half_w}, 0.5, {2 * r})")}/>'
                 f'</Ellipse>')
     box = a(x=MOON_CX - hw, y=MOON_CY - hw, width=2 * hw, height=2 * hw)
-    base = f'<PartDraw {box}>{disc("#FF000000", 2 * hw)}{disc(MOON_DARK, 2 * r)}{lit_half}</PartDraw>'
     gibbous = f"cos({phase}) < 0"
-    term = condition([(gibbous, f'<PartDraw {box}>{terminator(TEXT)}</PartDraw>')],
-                     f'<PartDraw {box}>{terminator(MOON_DARK)}</PartDraw>')
-    return f'<Group {a(name="moon", x=0, y=0, width=W, height=W)}>{base}{term}</Group>'
+
+    def draw(lit: str) -> str:
+        base = f'<PartDraw {box}>{disc("#FF000000", 2 * hw)}{disc(MOON_DARK, 2 * r)}{lit_half(lit)}</PartDraw>'
+        term = condition([(gibbous, f'<PartDraw {box}>{terminator(lit)}</PartDraw>')],
+                         f'<PartDraw {box}>{terminator(MOON_DARK)}</PartDraw>')
+        return base + term
+    return f'<Group {a(name="moon", x=0, y=0, width=W, height=W)}>{mono_switch(draw(MONO_PRI), draw(TEXT))}</Group>'
 
 
 def sky() -> str:
@@ -1147,8 +1354,11 @@ def sky() -> str:
     # "U…" at the far end of a box it nearly fit).
     # 4.0: green up to UV 2 (WHO "low"), amber at 5, red from 8 ("very high").
     uv_t = f"(1 - clamp(({src('[WEATHER.UV_INDEX]')} - 2) / 6, 0, 1))"
-    uv = condition([(WEATHER_AVAILABLE, status(uv_t, lambda c: k.circ(
-        "UV%d", [src("[WEATHER.UV_INDEX]")], SKY_GLYPH_D + gh + GLYPH_GAP, SKY_SPAN, size, color=c, align="CENTER")))], "")
+    uv_c = status(uv_t, lambda c: k.circ(
+        "UV%d", [src("[WEATHER.UV_INDEX]")], SKY_GLYPH_D + gh + GLYPH_GAP, SKY_SPAN, size, color=c, align="CENTER"))
+    uv_m = k.circ("UV%d", [src("[WEATHER.UV_INDEX]")], SKY_GLYPH_D + gh + GLYPH_GAP, SKY_SPAN, size,
+                  color=MONO_SEC, align="CENTER")
+    uv = condition([(WEATHER_AVAILABLE, mono_switch(uv_m, uv_c))], "")
     m = sunset_minutes()
     hour = f"floor({m} / 60)"
     h12 = f"(({hour} % 12) == 0 ? 12 : ({hour} % 12))"
@@ -1159,11 +1369,14 @@ def sky() -> str:
     season = "((1 + cos(6.283185 * ([DAY_OF_YEAR] - 172) / 365.25)) / 2)"
     t = lambda h: status(season, lambda c: k.circ("%d:%d%d", [h] + mins, SKY_GLYPH_D - gh - GLYPH_GAP, SKY_MIN_D,
                                                   size, color=c))
-    time = condition([("[IS_24_HOUR_MODE] == 1", t(hour))], t(h12))
-    glyph = status(season, lambda c: k.glyph_at(SKY_GLYPH_D, lambda x, y: sunset_glyph(x, y, c),
-                                                SKY_GLYPH_W, SKY_GLYPH_H))
+    time_c = condition([("[IS_24_HOUR_MODE] == 1", t(hour))], t(h12))
+    glyph_c = status(season, lambda c: k.glyph_at(SKY_GLYPH_D, lambda x, y: sunset_glyph(x, y, c),
+                                                  SKY_GLYPH_W, SKY_GLYPH_H))
+    tm = lambda h: k.circ("%d:%d%d", [h] + mins, SKY_GLYPH_D - gh - GLYPH_GAP, SKY_MIN_D, size, color=MONO_SEC)
+    time_m = condition([("[IS_24_HOUR_MODE] == 1", tm(hour))], tm(h12))
+    glyph_m = k.glyph_at(SKY_GLYPH_D, lambda x, y: sunset_glyph(x, y, MONO_SEC), SKY_GLYPH_W, SKY_GLYPH_H)
     home = src("HOME") if "HOME" in FAKE else f'[TIMEZONE_ID] == "{HOME_TZ}"'
-    sunset = condition([(home, glyph + time)], "")
+    sunset = condition([(home, mono_switch(glyph_m + time_m, glyph_c + time_c))], "")
     return f'<Group {a(name="sky", x=0, y=0, width=W, height=W)}>{uv}{sunset}</Group>' + moon()
 
 
@@ -1171,10 +1384,21 @@ def side_slot(sid, name, x, y, w, h, types, pol) -> str:
     """The round slot left of the digital time (SIDE_SLOT): title over value inside a full ring of
     ranged / goal values (TIMER_RING); the source's icon when idle. The text boxes are the ring's
     inside chords, so a long value ends in "…" instead of running into the ring."""
-    title = text(16, 13, w - 32, 24, "[COMPLICATION.TITLE]", SIDE_TITLE, DIM, align="CENTER")
-    value = text(8, 30, w - 16, 30, "[COMPLICATION.TEXT]", SIDE_TEXT, TEXT, align="CENTER", weight="MEDIUM")
+    title = text(16, 13, w - 32, 24, "[COMPLICATION.TITLE]", SIDE_TITLE, DIM, align="CENTER",
+                 mono=MONO_SEC, gw=w, gh=h)
+    # DENSE-9snnka: the value's size goes with its length, so wearinterval2's "29:54" (5) and
+    # "1:04:59" (7) fit the ring like "0:55" (4) does. One text per size, each shown by alpha on
+    # textLength (not a Condition: those stopped following a live value, see countdown()). The box
+    # is 64 wide (60 before): on the emulator "29:54" at 23 inks 55 units, and the ring's inside
+    # chord at the glyphs' lowest row is ~61, so the extra width is ellipsis margin, not overlap.
+    n = "textLength([COMPLICATION.TEXT])"
+    value = "".join(
+        gated(text(6, 30, w - 12, 30, "[COMPLICATION.TEXT]", size, TEXT, align="CENTER", weight="MEDIUM",
+                   mono=MONO_PRI, gw=w, gh=h), gate)
+        for size, gate in ((SIDE_TEXT, f"({n} <= 4 ? 1 : 0)"), (SIDE_TEXT_5, f"({n} == 5 ? 1 : 0)"),
+                           (SIDE_TEXT_LONG, f"({n} >= 6 ? 1 : 0)")))
     s_idle = 40
-    idle_icon = icon((w - s_idle) / 2, (h - s_idle) / 2, s_idle)
+    idle_icon = icon((w - s_idle) / 2, (h - s_idle) / 2, s_idle, mono=MONO_PRI, gw=w, gh=h)
     idle = '[COMPLICATION.TITLE] == "" || [COMPLICATION.TITLE] == "Ready"'
 
     def ring(fr: str) -> str:
@@ -1184,8 +1408,12 @@ def side_slot(sid, name, x, y, w, h, types, pol) -> str:
             f'<PartDraw {a(x=0, y=0, width=w, height=h)}>{hide}'
             f'<Arc {a(centerX=w / 2, centerY=h / 2, width=d, height=d, startAngle=0, endAngle=end)}>'
             f'<Stroke {a(color=color, thickness=TIMER_STROKE, cap="ROUND")}/>{tf}</Arc></PartDraw>')
-        return (arc(TRACK, 360, hide=f'<Variant {a(mode="AMBIENT", target="alpha", value=0)}/>')
-                + arc(ACCENT, 0, f'<Transform {a(target="endAngle", value=f"360 * {fr}")}/>'))
+        hide = f'<Variant {a(mode="AMBIENT", target="alpha", value=0)}/>'
+        c_ring = (arc(TRACK, 360, hide=hide)
+                  + arc(ACCENT, 0, f'<Transform {a(target="endAngle", value=f"360 * {fr}")}/>'))
+        m_ring = (arc(MONO_TRACK, 360, hide=hide)
+                  + arc(MONO_ARC, 0, f'<Transform {a(target="endAngle", value=f"360 * {fr}")}/>'))
+        return mono_switch(m_ring, c_ring, w, h)
 
     body = {
         "RANGED_VALUE": ring(RANGED_FRAC) + title + value,
@@ -1194,7 +1422,7 @@ def side_slot(sid, name, x, y, w, h, types, pol) -> str:
     }
     m = min(w, h) - 4
     out = [comp(t, condition([(idle, idle_icon)], b)) for t, b in body.items()]
-    out.append(f'<Complication type="MONOCHROMATIC_IMAGE">{icon((w - m) / 2, (h - m) / 2, m)}</Complication>')
+    out.append(f'<Complication type="MONOCHROMATIC_IMAGE">{icon((w - m) / 2, (h - m) / 2, m, mono=MONO_PRI, gw=w, gh=h)}</Complication>')
     out.append(f'<Complication type="SMALL_IMAGE">'
                f'{icon((w - m) / 2, (h - m) / 2, m, "[COMPLICATION.SMALL_IMAGE]", tint=None)}</Complication>')
     out = [o for o in out if o.split('"')[1] in types.split()]
@@ -1204,22 +1432,24 @@ def side_slot(sid, name, x, y, w, h, types, pol) -> str:
             + "".join(out) + '</ComplicationSlot>')
 
 
-def hand(name: str, length: float, thick: float, angle_expr: str) -> str:
+def hand(name: str, length: float, thick: float, angle_expr: str, color: str = ACCENT) -> str:
     """A straight hand from the centre, rotated about the canvas centre."""
     return (f'<PartDraw {a(name=name, x=0, y=0, width=W, height=W, pivotX="0.5", pivotY="0.5", angle=0)}>'
             f'<Line {a(startX=C, startY=C + 12, endX=C, endY=C - length)}>'
-            f'<Stroke {a(color=ACCENT, thickness=thick, cap="ROUND")}/></Line>'
+            f'<Stroke {a(color=color, thickness=thick, cap="ROUND")}/></Line>'
             f'<Transform {a(target="angle", value=angle_expr)}/></PartDraw>')
 
 
 def info_text(x, y, w, template: str, params: list[str], color: str = TEXT, align: str = "CENTER",
-              size: int = INFO_SIZE, h: int = INFO_H, halo: bool = True) -> str:
+              size: int = INFO_SIZE, h: int = INFO_H, halo: bool = True,
+              mono: str | None = None, gw: float = W, gh: float = W) -> str:
     ps = "".join(f'<Parameter {a(expression=p_)}/>' for p_ in params)
     return haloed(lambda dx, dy, c: (
         f'<PartText {a(x=x + dx, y=y + dy, width=w, height=h)}>'
         f'<Text {a(align=align, ellipsis="TRUE", maxLines=1)}>'
         f'<Font {a(family=FONT, size=size, color=c or color)}>'
-        f'<Template>{template}{ps}</Template></Font></Text></PartText>'), None if halo else [])
+        f'<Template>{template}{ps}</Template></Font></Text></PartText>'),
+        None if halo else [], mono=mono, gw=gw, gh=gh)
 
 
 def quarter() -> str:
@@ -1239,23 +1469,31 @@ def quarter() -> str:
                 f'<Stroke {a(color=color, thickness=stroke, cap="ROUND")}/>{tf}</Arc></PartDraw>')
 
     halo = arc("#FF000000", QTR_STROKE + 2 * TEXT_HALO)
-    track = arc(TRACK, QTR_STROKE, hide=f'<Variant {a(mode="AMBIENT", target="alpha", value=0)}/>')
+    hide = f'<Variant {a(mode="AMBIENT", target="alpha", value=0)}/>'
     fill = lambda c: arc(c, QTR_STROKE, 0, f'<Transform {a(target="endAngle", value=f"360 * {done}")}/>')
     t = f"(1 - {done})"
-    txt = lambda c, h_=True: info_text(x, y, d, "Q%d", [f"{q} + 1"], c, size=QTR_SIZE, h=d, halo=h_)
-    return (halo + track + status(t, fill)
-            + status(t, txt, plain=lambda c: txt(c, False)))
+    ring = mono_switch(arc(MONO_TRACK, QTR_STROKE, hide=hide) + fill(MONO_SEC),
+                       arc(TRACK, QTR_STROKE, hide=hide) + status(t, fill), DATES_W, SLOT_H)
+    qpart = lambda dx, dy, c: (
+        f'<PartText {a(x=x + dx, y=y + dy, width=d, height=d)}>'
+        f'<Text align="CENTER" ellipsis="TRUE" maxLines="1">'
+        f'<Font {a(family=FONT, size=QTR_SIZE, color=c)}>'
+        f'<Template>Q%d<Parameter {a(expression=f"{q} + 1")}/></Template></Font></Text></PartText>')
+    return halo + ring + status_haloed(t, qpart, MONO_SEC, gw=DATES_W, gh=SLOT_H)
 
 
 def info_lines() -> str:
-    """The native readouts: week / day of year left of centre, unread right of the time."""
+    """The native readouts: week / day of year left of centre, unread left of the time."""
     # Same line boxes and shade as the day/date slot's two lines (rect_slot): BIG, then SMALL, soft.
     l1_h = L1_H
     # 4.1 (Alex: "day and week of the year can fade from green at the beginning to red at the end of the year").
     year_t = "(1 - clamp(([DAY_OF_YEAR] - 1) / 364, 0, 1))"
-    wk = lambda c, h_=True: info_text(0, 0, DATES_W, "W%d", ["[WEEK_IN_YEAR]"], c, align="END", size=BIG,
-                                      h=l1_h, halo=h_)
-    week = status(year_t, wk, plain=lambda c: wk(c, False))
+    wk_p = lambda dx, dy, c: (
+        f'<PartText {a(x=dx, y=dy, width=DATES_W, height=l1_h)}>'
+        f'<Text align="END" ellipsis="TRUE" maxLines="1">'
+        f'<Font {a(family=FONT, size=BIG, color=c)}>'
+        f'<Template>W%d<Parameter expression="[WEEK_IN_YEAR]"/></Template></Font></Text></PartText>')
+    week = status_haloed(year_t, wk_p, MONO_SEC, gw=DATES_W, gh=SLOT_H)
     dates = (f'<Group {a(name="dates", x=DATES_X0, y=ROW_Y, width=DATES_W, height=SLOT_H)}>'
              f'{week}{quarter()}</Group>')
     # The day/date, drawn natively where slot 2 drew it (3.1): same boxes, sizes and shade as that
@@ -1264,34 +1502,136 @@ def info_lines() -> str:
     # 4.4: the weekday's line stops GAP short of the moon (MOON_CX).
     wd_w = MOON_CX - MOON_R - MOON_HALO - GAP - DATES_X1
     # 4.2 (Alex: "make the date the same color as the day of year and week of year").
-    dt = lambda c, h_=True: info_text(0, 0, DAY_L1_W, "%s %d", ["[MONTH_S]", "[DAY]"], c, align="START", size=BIG,
-                                      h=l1_h, halo=h_)
-    date = status(year_t, dt, plain=lambda c: dt(c, False))
+    dt_p = lambda dx, dy, c: (
+        f'<PartText {a(x=dx, y=dy, width=DAY_L1_W, height=l1_h)}>'
+        f'<Text align="START" ellipsis="TRUE" maxLines="1">'
+        f'<Font {a(family=FONT, size=BIG, color=c)}>'
+        f'<Template>%s %d<Parameter expression="[MONTH_S]"/><Parameter expression="[DAY]"/></Template>'
+        f'</Font></Text></PartText>')
+    date = status_haloed(year_t, dt_p, MONO_SEC, gw=dayw, gh=SLOT_H)
     # 4.1 (Alex: "how close it is to being the weekend, so that's Friday 5:00 p.m. ... it should actively
     # change"): the weekday runs from green at Monday 00:00 through amber to red at Friday 17:00, minute by
     # minute (WORKWEEK_END), then blue (COOL) through the weekend. DAY_OF_WEEK is 1 on Sunday .. 7 on Saturday.
     since_monday = "((([DAY_OF_WEEK] + 5) % 7) * 1440 + [HOUR_0_23] * 60 + [MINUTE])"
-    wd = lambda c, h_=True: info_text(0, l1_h, wd_w, "%s", ["[DAY_OF_WEEK_S]"], c, align="START",
-                                      size=SMALL, h=SLOT_H - l1_h, halo=h_)
-    weekday = condition([(f"{since_monday} >= {WORKWEEK_END}", wd(COOL))],
-                        status(f"(1 - {since_monday} / {WORKWEEK_END})", wd, plain=lambda c: wd(c, False)))
+    wd_p = lambda dx, dy, c: (
+        f'<PartText {a(x=dx, y=l1_h + dy, width=wd_w, height=SLOT_H - l1_h)}>'
+        f'<Text align="START" ellipsis="TRUE" maxLines="1">'
+        f'<Font {a(family=FONT, size=SMALL, color=c)}>'
+        f'<Template>%s<Parameter expression="[DAY_OF_WEEK_S]"/></Template></Font></Text></PartText>')
+    wd_halo = "".join(wd_p(dx, dy, "#FF000000") for dx, dy in halo_offsets(TEXT_HALO))
+    wd_color = condition([(f"{since_monday} >= {WORKWEEK_END}", wd_p(0, 0, COOL))],
+                         status(f"(1 - {since_monday} / {WORKWEEK_END})", lambda c: wd_p(0, 0, c)))
+    weekday = wd_halo + mono_switch(wd_p(0, 0, MONO_SEC), wd_color, dayw, SLOT_H)
     dates += (f'<Group {a(name="daydate", x=DATES_X1, y=ROW_Y, width=dayw, height=SLOT_H)}>'
               f'{date}{weekday}</Group>')
 
+    # The unread count is drawn by the background slot (unread_readout), which carries the filtered
+    # count; only a --diag build without that slot draws the system's own count here.
+    return dates + (unread_readout(SYS_UNREAD) if DIAG in ("nobg", "bare") else "")
+
+
+# Unread notifications (5.6, magic-todo 4mbh, Alex: "exclude noise dose and [the] interval
+# timer"): Wear's [UNREAD_NOTIFICATION_COUNT] counts every notification, including NoiseDose's
+# measuring notice and the interval timer's running one, and WFF can't filter it. The :mandel app's
+# notification listener (KeepAliveListener) counts them itself, leaving those out, and the Live
+# Mandelbrot source hands that count over as its LONG_TEXT text next to its frame (the
+# background slot covers the whole face, so it can draw the readout right of the time). Without
+# that data (no source in the background slot, or the redacted locked-watch data) there is no
+# readout: since 5.7 (zhtc) the face never shows the system's unfiltered count.
+SYS_UNREAD = "[UNREAD_NOTIFICATION_COUNT]"
+OWN_UNREAD = "[COMPLICATION.TEXT]"  # the count as text ("0" when none)
+UNREAD_X = TIMER_RING[1] - SIDE_W / 2   # 5.9: left of the time, over the timer ring's centre
+
+
+def unread_readout(count_expr: str) -> str:
+    """Right of the time: an envelope over the count, only when there are any. count_expr is a
+    number (the system's) or the background source's text."""
+    text = count_expr == OWN_UNREAD
     gh = 16  # glyph height (matches the old battery glyph's)
-    top = TIME_Y + TIME_H - (gh + 2 + INFO_H)  # level with the bottom of the digits and below
+    # 5.9: left of the time, centred over the interval timer's ring and ending above it (the ring
+    # starts at y 167), so up level with the top of the digits.
+    top = TIME_Y + 2
     # Envelope glyph drawn to match the battery's (the font's ✉ renders tiny).
     ex = (SIDE_W - 24) / 2
-    env = (f'<PartDraw {a(x=ex, y=0, width=24, height=gh)}>'
-           f'<RoundRectangle {a(x=1, y=1, width=22, height=gh - 2, cornerRadiusX=2, cornerRadiusY=2)}>'
-           f'<Stroke {a(color=TEXT, thickness=2)}/></RoundRectangle>'
-           f'<Line {a(startX=2, startY=2, endX=12, endY=gh / 2 + 1)}><Stroke {a(color=TEXT, thickness=2)}/></Line>'
-           f'<Line {a(startX=22, startY=2, endX=12, endY=gh / 2 + 1)}><Stroke {a(color=TEXT, thickness=2)}/></Line>'
-           f'</PartDraw>')
-    count = info_text(0, gh + 2, SIDE_W, "%d", ["[UNREAD_NOTIFICATION_COUNT]"])
-    unread = (f'<Group {a(name="unread", x=W - SIDE_INSET - SIDE_W, y=top, width=SIDE_W, height=gh + 2 + INFO_H)}>'
-              f'{condition([("[UNREAD_NOTIFICATION_COUNT] > 0", env + count)], "")}</Group>')
-    return dates + unread
+    uh = gh + 2 + INFO_H
+    def env_draw(col: str) -> str:
+        return (f'<PartDraw {a(x=ex, y=0, width=24, height=gh)}>'
+                f'<RoundRectangle {a(x=1, y=1, width=22, height=gh - 2, cornerRadiusX=2, cornerRadiusY=2)}>'
+                f'<Stroke {a(color=col, thickness=2)}/></RoundRectangle>'
+                f'<Line {a(startX=2, startY=2, endX=12, endY=gh / 2 + 1)}><Stroke {a(color=col, thickness=2)}/></Line>'
+                f'<Line {a(startX=22, startY=2, endX=12, endY=gh / 2 + 1)}><Stroke {a(color=col, thickness=2)}/></Line>'
+                f'</PartDraw>')
+    env = mono_switch(env_draw(MONO_PRI), env_draw(TEXT), SIDE_W, uh)
+    count = info_text(0, gh + 2, SIDE_W, "%s" if text else "%d", [count_expr], mono=MONO_PRI, gw=SIDE_W, gh=uh)
+    some = f'!({count_expr} == "0")' if text else f"{count_expr} > 0"
+    # 6.1 (magic-todo 2myt, Alex: "showing one notification permanently"): the listener's count
+    # can't tell read from unread, so a message seen but left in the tray kept a "1" up for good.
+    # Show it only while Wear's own unread count (the status-bar dot) says something is unseen.
+    # Not in the emulator sample build, whose fake notifications aren't in Wear's count.
+    if text and not SAMPLE:
+        some = f"{some} && {SYS_UNREAD} > 0"
+    return (f'<Group {a(name="unread", x=UNREAD_X, y=top, width=SIDE_W, height=gh + 2 + INFO_H)}>'
+            f'{condition([(some, env + count)], "")}</Group>')
+
+
+# Since moved (5.8, magic-todo bsta, Alex: "how long it's been since I got up like moved around
+# this is to check if I am staying on task it's not about exercise so even just a few steps over a
+# few seconds count"): a chair over the time since the last few steps ("23m", "2h 10m"). The :mandel
+# app's step counter (Moved.kt) dates the last movement and the background slot hands it over as its
+# LONG_TEXT title, a count-up text the runtime renders live, so it needs no slot of its own (WFF's cap
+# is 8). "--" (no movement seen yet, permission missing) or an empty title (an older Live
+# Mandelbrot): no readout.
+# 5.9 (magic-todo ec14, Alex: "move the seated time thing to be over by my step complication and if
+# I'm walking then it should show time and number of steps"): it swapped places with the unread
+# count, so it sits right of the time, under the steps arc (the arc's own text band was too short for
+# it after the day's count: "+1,24..." on the emulator). While walking: this walk's steps ("+1,240")
+# in place of the chair, over its length so far ("12m").
+OWN_MOVED = "[COMPLICATION.TITLE]"
+MOVED_W = SIDE_W + 40   # wider than the unread box: "2h 10m"; out toward the bezel, empty at this height
+
+
+MOVED_GH = 16  # the chair's height
+MOVED_UP = 10  # the walk's steps line is a text line, taller than the chair: it reaches UP higher
+
+
+def moved_box() -> tuple[float, float, float, float]:
+    """x0, y0, x1, y1 of the seated / walk readout (its Group, and its tap box since 6.0)."""
+    top = TIME_Y + TIME_H - (MOVED_GH + 2 + INFO_H)  # level with the bottom of the digits and below
+    x0 = W - (SIDE_INSET - 26) - MOVED_W  # 6 further out than the old unread box: "10:58" ends ~310
+    return x0, top - MOVED_UP, x0 + MOVED_W, top + MOVED_GH + 2 + INFO_H
+
+
+def moved_readout() -> str:
+    gh = MOVED_GH
+    x0, y0, _, _ = moved_box()
+    cx = MOVED_W / 2
+    seat = gh * 0.6
+    # A side-on chair: back, seat, two legs.
+    UP = MOVED_UP
+    h = gh + 2 + INFO_H
+    def chair_draw(col: str) -> str:
+        ln = lambda x0, y0, x1, y1: (f'<Line {a(startX=x0, startY=y0, endX=x1, endY=y1)}>'
+                                     f'<Stroke {a(color=col, thickness=2, cap="ROUND")}/></Line>')
+        return (f'<PartDraw {a(x=cx - 11, y=UP, width=22, height=gh)}>'
+                + ln(4, 1, 4, gh - 1) + ln(4, seat, 18, seat) + ln(18, seat, 18, gh - 1)
+                + '</PartDraw>')
+    chair = mono_switch(chair_draw(MONO_PRI), chair_draw(TEXT), MOVED_W, h + UP)
+    # 24, not INFO_SIZE: "2h 10m" (dual unit; single unit rounds 2h 10m up to "3h") fits the box.
+    sit_text = info_text(0, UP + gh + 2, MOVED_W, "%s", [OWN_MOVED], size=24, mono=MONO_PRI, gw=MOVED_W, gh=h + UP)
+    # Walking: the title is "+" + the steps text's length (one digit) + the steps + the walk's time
+    # ("+51,24012m": "+1,240" over "12m"), since WFF drops a newline in a text and keeps padding spaces
+    # at the start of a wrapped line. Split with subText; the time part is the runtime's live count-up.
+    n = "(" + "".join(f'subText({OWN_MOVED}, 1, 2) == "{k}" ? {k} : ' for k in range(1, 9)) + "9)"
+    steps = f"subText({OWN_MOVED}, 2, 2 + {n})"
+    took = f"subText({OWN_MOVED}, 2 + {n}, textLength({OWN_MOVED}))"
+    walk = (info_text(0, 0, MOVED_W, "+%s", [steps], size=24, h=UP + gh + 2, mono=MONO_PRI, gw=MOVED_W, gh=h + UP)
+            + info_text(0, UP + gh + 2, MOVED_W, "%s", [took], size=24, mono=MONO_PRI, gw=MOVED_W, gh=h + UP))
+    # Seated or walking by alpha, not a Condition (Conditions on a live text can stick, countdown()).
+    walking = f'(subText({OWN_MOVED}, 0, 1) == "+" ? 1 : 0)'
+    body = faded(chair, f"(1 - {walking})") + gated(sit_text, f"(1 - {walking})") + gated(walk, walking)
+    shown = f'!({OWN_MOVED} == "--") && !({OWN_MOVED} == "")'
+    return (f'<Group {a(name="moved", x=x0, y=y0, width=MOVED_W, height=h + UP)}>'
+            f'{condition([(shown, body)], "")}</Group>')
 
 
 # Tap targets for the face's own readouts (2.4, magic-todo 6j34, Alex: "when I touch a complication
@@ -1301,6 +1641,10 @@ def info_lines() -> str:
 WEATHER_APP = "com.google.android.apps.weather"
 CALENDAR_APP = "com.google.android.calendar"
 CLOCK_APP = "com.google.android.deskclock"  # opens on the alarm list
+# Seated / walk readout -> today's steps graph (6.0, magic-todo qkre, Alex: "open up a graph of steps
+# over time today when I touch it"). Live Mandelbrot's StepsActivity is the package's launch activity
+# (CATEGORY_INFO), so the package name opens the graph, not the Mandelbrot viewer.
+STEPS_APP = "com.denseface.mandel"
 TAP_R = (165, W / 2)  # radius band of the bezel readouts' tap boxes (text band starts at ARC_TEXT_R)
 TIME_TAP_W = 200      # the digits are ~190 wide; clear of the timer ring and the unread count
 
@@ -1321,7 +1665,7 @@ def sector_box(a0: float, a1: float) -> tuple[float, float, float, float]:
 
 def tap_targets() -> str:
     """Battery -> battery status, sunset/UV/moon -> Weather, W/D dates -> Calendar, digital time ->
-    Clock, unread count -> messages. These come before the slots in the document, and where a box
+    Clock, unread count -> messages, seated / walk readout -> steps today. These come before the slots in the document, and where a box
     overlaps a slot's tap box the slot wins (checked on the emulator), so no slot loses its own tap."""
     s = BATT_ARC[0]
     bx0, by0, bx1, by1 = sector_box(s, s + ARC_LABEL_SPAN_BOTTOM)
@@ -1329,17 +1673,20 @@ def tap_targets() -> str:
     # The moon (4.4) sits right of the weekday, inside the dates' box: the dates get line 1 across, and
     # line 2 up to the moon's box, so the boxes don't overlap.
     my0 = max(MOON_CY - m, ROW_Y + L1_H)
+    # The readout's box starts 7 px inside the time's tap box: it starts where the time's ends.
+    mx0, my0_, mx1, my1_ = moved_box()
     return (tap_box("tap_battery", bx0, by0, bx1, by1, "BATTERY_STATUS")
             + tap_box("tap_sky", *sector_box(s + ARC_LABEL_SPAN_BOTTOM, s + SKY_SPAN), WEATHER_APP)
             + tap_box("tap_moon", MOON_CX - m, my0, MOON_CX + m, MOON_CY + m, WEATHER_APP)
             + tap_box("tap_dates", DATES_X0, ROW_Y, DATES_X1 + DAY_L1_W, my0, CALENDAR_APP)
             + tap_box("tap_dates_l2", DATES_X0, my0, MOON_CX - m, ROW_Y + SLOT_H, CALENDAR_APP)
             + tap_box("tap_time", C - TIME_TAP_W / 2, TIME_Y, C + TIME_TAP_W / 2, TIME_Y + TIME_H, CLOCK_APP)
-            + tap_box("tap_unread", W - SIDE_INSET - SIDE_W, TIME_Y, W - SIDE_INSET, TIME_Y + TIME_H, "MESSAGE"))
+            + tap_box("tap_unread", UNREAD_X, TIME_Y, UNREAD_X + SIDE_W, TIME_Y + 52, "MESSAGE")
+            + tap_box("tap_moved", max(mx0, C + TIME_TAP_W / 2), my0_, mx1, my1_, STEPS_APP))
 
 
 # --- Live Mandelbrot background (3.1) ---------------------------------------------------------
-# A full-face SMALL_IMAGE complication slot, drawn first (behind the hands), fed by the :mandel
+# A full-face complication slot (LONG_TEXT: the frame is its small image), drawn first (behind the hands), fed by the :mandel
 # module's LiveMandelService (a GL-rendered, autopiloted deep zoom; docs/live-mandelbrot-plan.md).
 # Its bounds are the whole face: the runtime clips a slot's image to its bounding shape (a small tap
 # box showed the image only inside the box). It has no tap action, and every other tap target comes
@@ -1350,32 +1697,42 @@ MANDEL_PROVIDER = "com.denseface.mandel/com.denseface.mandel.LiveMandelService"
 
 def background_slot(stub: bool = False) -> str:
     """Slot index 0. stub (--diag nobg/bare): a 1x1 slot that draws nothing, so the slot is gone
-    from the screen but every later slot keeps its index (the watch saves choices by index)."""
+    from the screen but every later slot keeps its index (the watch saves choices by index).
+    LONG_TEXT since 5.6 (was SMALL_IMAGE): the frame is its small image and the text is the
+    filtered unread count (unread_readout). RANGED_VALUE was tried first: WFF draws no
+    [COMPLICATION.SMALL_IMAGE] for it (black background on the emulator). SMALL_IMAGE is left out of the types on purpose, so a
+    choice saved as SMALL_IMAGE no longer fits and the slot falls back to its default (README)."""
     attrs = dict(defaultSystemProvider="EMPTY", defaultSystemProviderType="EMPTY")
-    if not SAMPLE:
-        attrs.update(primaryProvider=MANDEL_PROVIDER, primaryProviderType="SMALL_IMAGE")
+    attrs.update(primaryProvider="com.denseface.sampledata/com.denseface.sampledata.BackgroundService" if SAMPLE else MANDEL_PROVIDER,
+                 primaryProviderType="LONG_TEXT")
+    types = "LONG_TEXT EMPTY"
     if stub:
-        return (f'<ComplicationSlot {a(slotId=2, name="slot_background", displayName="@string/slot_background", x=0, y=0, width=1, height=1, supportedTypes="SMALL_IMAGE EMPTY", isCustomizable="TRUE")}>'
+        return (f'<ComplicationSlot {a(slotId=2, name="slot_background", displayName="@string/slot_background", x=0, y=0, width=1, height=1, supportedTypes=types, isCustomizable="TRUE")}>'
                 f'<DefaultProviderPolicy {a(**attrs)}/>'
                 f'<BoundingBox {a(x=0, y=0, width=1, height=1)}/>'
-                f'<Complication type="SMALL_IMAGE"/></ComplicationSlot>')
-    img = (f'<Group {a(name="mandelImage", x=0, y=0, width=W, height=W)}>'
-           f'<Variant {a(mode="AMBIENT", target="alpha", value=0)}/>'
-           f'<PartImage {a(x=0, y=0, width=W, height=W)}>'
-           f'<Image {a(resource="[COMPLICATION.SMALL_IMAGE]")}/></PartImage></Group>')
-    return (f'<ComplicationSlot {a(slotId=2, name="slot_background", displayName="@string/slot_background", x=0, y=0, width=W, height=W, supportedTypes="SMALL_IMAGE EMPTY", isCustomizable="TRUE")}>'
+                f'<Complication type="LONG_TEXT"/></ComplicationSlot>')
+    img = mono_switch("",
+                      f'<Group {a(name="mandelImage", x=0, y=0, width=W, height=W)}>'
+                      f'<Variant {a(mode="AMBIENT", target="alpha", value=0)}/>'
+                      f'<PartImage {a(x=0, y=0, width=W, height=W)}>'
+                      f'<Image {a(resource="[COMPLICATION.SMALL_IMAGE]")}/></PartImage></Group>')
+    # No filtered count (locked watch's redacted data, listener not bound): no readout rather than
+    # Wear's own count, which mixes running apps in with news (zhtc, Alex: "I hate that these are
+    # conflated"). Wear's status bar still has its own unread dot.
+    own = condition([(f"!({REDACTED})", unread_readout(OWN_UNREAD) + moved_readout())], "")
+    return (f'<ComplicationSlot {a(slotId=2, name="slot_background", displayName="@string/slot_background", x=0, y=0, width=W, height=W, supportedTypes=types, isCustomizable="TRUE")}>'
             f'<DefaultProviderPolicy {a(**attrs)}/>'
             f'<BoundingBox {a(x=0, y=0, width=W, height=W)}/>'
-            f'<Complication type="SMALL_IMAGE">{img}</Complication></ComplicationSlot>')
-
+            f'<Complication type="LONG_TEXT">{img}{own}</Complication>'
+            f'<Complication type="EMPTY"/></ComplicationSlot>')
 
 
 def build() -> str:
     themes = "".join(
-        f'<ColorOption {a(id=i, displayName=label, colors=" ".join(cols))}/>'
+        f'<ColorOption {a(id=i, displayName="@string/theme_" + i, colors=" ".join(cols))}/>'
         for i, label, *cols in THEMES)
     statuses = "".join(
-        f'<ColorOption {a(id=i, displayName=label, colors=" ".join(cols))}/>'
+        f'<ColorOption {a(id=i, displayName="@string/status_" + i, colors=" ".join(cols))}/>'
         for i, label, *cols in STATUS)
     # The watch keeps each slot's chosen source by the slot's position among the ComplicationSlots
     # in the document, not by slotId (checked on the emulator, 3.1: putting the background first
@@ -1399,16 +1756,18 @@ def build() -> str:
             f'<Text {a(align="CENTER", maxLines=1)}>'
             f'<Font {a(family=FONT, size=TIME_SIZE, color=c or TEXT)}>'
             f'<Template>%d:%s<Parameter {a(expression=hour)}/><Parameter expression="[MINUTE_Z]"/></Template>'
-            f'</Font></Text></PartText>'), time_halo)
-    time = (f'<Condition><Expressions>'
-            f'<Expression name="h24"><![CDATA[[IS_24_HOUR_MODE] == 1]]></Expression></Expressions>'
-            f'<Compare expression="h24">{clock("[HOUR_0_23]")}</Compare>'
-            f'<Default>{clock("[HOUR_1_12]")}</Default></Condition>')
-    hands = (hand("hour", *HOUR_HAND, "([HOUR_0_11] + [MINUTE] / 60) * 30")
-             + hand("minute", *MINUTE_HAND, "([MINUTE] + [SECOND] / 60) * 6")
-             + f'<PartDraw {a(x=C - 7, y=C - 7, width=14, height=14)}>'
-               f'<Ellipse {a(x=0, y=0, width=14, height=14)}><Fill {a(color=ACCENT)}/></Ellipse>'
-               f'<Ellipse {a(x=4, y=4, width=6, height=6)}><Fill color="#FF000000"/></Ellipse></PartDraw>')
+            f'</Font></Text></PartText>'), time_halo, mono=MONO_HI)
+    # One clock, the hour picked by expression (7r0h): a Condition with a variant per mode doubled the
+    # clock's 25 PartTexts (halo copies), and every PartText adds to the cold load after Bedtime mode.
+    time = clock("([IS_24_HOUR_MODE] == 1 ? [HOUR_0_23] : [HOUR_1_12])")
+
+    def hands_draw(col: str) -> str:
+        return (hand("hour", *HOUR_HAND, "([HOUR_0_11] + [MINUTE] / 60) * 30", col)
+                + hand("minute", *MINUTE_HAND, "([MINUTE] + [SECOND] / 60) * 6", col)
+                + f'<PartDraw {a(x=C - 7, y=C - 7, width=14, height=14)}>'
+                  f'<Ellipse {a(x=0, y=0, width=14, height=14)}><Fill {a(color=col)}/></Ellipse>'
+                  f'<Ellipse {a(x=4, y=4, width=6, height=6)}><Fill color="#FF000000"/></Ellipse></PartDraw>')
+    hands = mono_switch(hands_draw(MONO_HI), hands_draw(ACCENT))
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<!-- GENERATED by tools/gen_watchface.py. Edit that, not this. -->\n'
@@ -1416,6 +1775,10 @@ def build() -> str:
         '<Metadata key="CLOCK_TYPE" value="DIGITAL"/>'
         '<Metadata key="PREVIEW_TIME" value="10:08:32"/>'
         '<UserConfigurations>'
+        f'<ListConfiguration {a(id="mode", displayName="@string/mode", defaultValue=DEFAULT_MODE)}>'
+        '<ListOption id="color" displayName="@string/mode_color"/>'
+        '<ListOption id="mono" displayName="@string/mode_mono"/>'
+        '</ListConfiguration>'
         f'<ColorConfiguration {a(id="theme", displayName="@string/theme", defaultValue=DEFAULT_THEME)}>{themes}</ColorConfiguration>'
         f'<ColorConfiguration {a(id="status", displayName="@string/status", defaultValue=DEFAULT_STATUS)}>{statuses}</ColorConfiguration>'
         '</UserConfigurations>'
@@ -1442,6 +1805,6 @@ def pretty(src: str) -> str:
 
 
 if __name__ == "__main__":
-    parse_args()
-    OUT.write_text(pretty(build()))
+    PRETTY = parse_args()
+    OUT.write_text(pretty(build()) if PRETTY else build())
     print(f"wrote {OUT}")

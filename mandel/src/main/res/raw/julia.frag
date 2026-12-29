@@ -1,10 +1,11 @@
 #version 300 es
-// Float32 Julia set J(c), centred on 0, with distance estimate; colour = mandel.frag / Palette.kt.
-// Shallow views only (whole set), so no perturbation is needed.
+// Float32 Julia set J(c) with distance estimate; colour = mandel.frag / Palette.kt.
+// Views down to 2^12 (Autopilot.JULIA_MAX_Z), where float32 still has ~10 ulps per pixel: no perturbation.
 precision highp float;
 precision highp int;
 
 uniform vec2 uC;          // c
+uniform vec2 uCtr;        // view centre (complex)
 uniform int uMax;         // iteration cap
 uniform float uPitch;     // complex-plane units per output pixel
 uniform float uDePitch;   // the same per glow-reference pixel (face: 300 px disc), so the glow width is fixed
@@ -20,7 +21,7 @@ vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y *
 void main() {
     vec2 p = vec2(gl_FragCoord.x - uView.x, (uView.y - gl_FragCoord.y) * uView.z);
     if (dot(p, p) > uRadius * uRadius) discard;
-    vec2 zz = vec2(p.x * uRot.x - p.y * uRot.y, p.x * uRot.y + p.y * uRot.x) * uPitch;
+    vec2 zz = uCtr + vec2(p.x * uRot.x - p.y * uRot.y, p.x * uRot.y + p.y * uRot.x) * uPitch;
     vec2 D = vec2(uDePitch, 0.0);   // dz/dz0 scaled by the glow pitch, so the distance comes out in reference pixels
     float res = -1.0;
     float de = 0.0;

@@ -16,6 +16,11 @@ import androidx.wear.watchface.complications.data.SmallImage
 import androidx.wear.watchface.complications.data.SmallImageComplicationData
 import androidx.wear.watchface.complications.data.SmallImageType
 import androidx.wear.watchface.complications.data.WeightedElementsComplicationData
+import androidx.wear.watchface.complications.data.CountUpTimeReference
+import androidx.wear.watchface.complications.data.TimeDifferenceComplicationText
+import androidx.wear.watchface.complications.data.TimeDifferenceStyle
+import java.time.Instant
+import java.util.concurrent.TimeUnit
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 
@@ -101,11 +106,12 @@ object Personas {
         Content("Box dropoff", "10:00 – 11:00 AM"),
         Content("Quarterly planning sync with the infrastructure team", "10:00 – 11:30 AM · Conf room B"),
     )
-    val noise = Persona(R.drawable.ic_event, Content("40", "dB", 40f), Content("120", "dB", 100f, weights = listOf(1f, 2f, 30f, 60f)))
+    // Icon + title = earplugs in and the filter (NoiseDose sends neither with the plugs out: variant 2).
+    val noise = Persona(R.drawable.ic_plug_flanged, Content("62", "15", 40f), Content("120", "25", 100f, weights = listOf(1f, 2f, 30f, 60f)))
     val steps = Persona(R.drawable.ic_footprints, Content("6,000", null, 6000f, 0f, 10000f), Content("15,000", null, 15000f, 0f, 10000f))  // 0.6 and 1.5 laps of the 10K goal
     val battery = Persona(R.drawable.ic_battery, Content("62%", "9h", 62f), Content("100%", "99h", 100f))
     val weather = Persona(R.drawable.ic_sun, Content("59°", "Sunny", 59f, 53f, 66f), Content("-104°", "Thunderstorms", -104f, -110f, 120f))
-    val timer = Persona(R.drawable.ic_timer, Content("0:16", "W3", 80f), Content("12:30", "W12", 100f))  // the Interval Timer running: time left, interval
+    val timer = Persona(R.drawable.ic_timer, Content("0:16", "W3", 80f), Content("1:04:59", "W12", 100f))  // the Interval Timer running: time left, interval (stress: h:mm:ss, the widest, DENSE-9snnka)
 }
 
 class AlarmService : PersonaService(Personas.alarm)
@@ -117,3 +123,22 @@ class StepsService : PersonaService(Personas.steps)
 class BatteryService : PersonaService(Personas.battery)
 class WeatherService : PersonaService(Personas.weather)
 class TimerService : PersonaService(Personas.timer)
+// Live Mandelbrot's data without the frame, built the way LiveMandelService builds it: the unread
+// count, and as the title a live count-up, seated since 2h 10m ago (typical) or a walk of 1,240 steps
+// that began 12 minutes ago (stress: "+51,240" + the count-up, which the face splits).
+class BackgroundService : SuspendingComplicationDataSourceService() {
+    private fun build(variant: Int): ComplicationData {
+        val stress = variant == 1
+        val since = Instant.now().minusSeconds(if (stress) 12 * 60L else 130 * 60L)
+        val title = TimeDifferenceComplicationText.Builder(TimeDifferenceStyle.SHORT_DUAL_UNIT, CountUpTimeReference(since))
+            .setMinimumTimeUnit(TimeUnit.MINUTES)
+        if (stress) title.setText("+51,240^1")
+        val text = PlainComplicationText.Builder(if (stress) "99" else "3").build()
+        return LongTextComplicationData.Builder(text, PlainComplicationText.Builder("Background").build())
+            .setTitle(title.build()).build()
+    }
+
+    override fun getPreviewData(type: ComplicationType): ComplicationData = build(0)
+
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData = build(Variant.get(this))
+}

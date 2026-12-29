@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Process singleton. While a slot is active and display 0 is ON it renders a frame every tick,
- * publishes it as [latest] and asks the system to re-fetch; otherwise it stops and frees EGL.
+ * queues it ([FrameQueue]) and asks the system to re-fetch; otherwise it stops (and frees EGL after
+ * [KEEP_GL_MS]). Since mandel 1.9 it renders a smoothed follower of the pilot's camera ([CameraSmoother]).
  * While [ViewerActivity] is showing, the same loop (same dive) draws straight to its surface instead
  * and the complication feed pauses on its last frame. Everything but [fetch] runs on the one
  * "mandel-gl" thread.
@@ -37,8 +38,12 @@ object Engine {
     val FREEZER = Freezer.LISTENER
     private const val BACKPRESSURE_MS = 400L
     private const val PROBE_EVERY_MS = 500L
+    /** Keep EGL (compiled shader, governor state) this long after the display leaves ON, so a wake renders at once. */
+    private const val KEEP_GL_MS = 10 * 60_000L
 
-    @Volatile private var latest: Bitmap? = null
+    private val frames = FrameQueue<Bitmap>()
+    private val cam = CameraSmoother()
+    private var camJulia: Boolean? = null
     private val fetched = AtomicInteger()
 
     private var inited = false
@@ -54,19 +59,21 @@ object Engine {
     /** The full-screen viewer's surface while it is resumed; null = feed the complication. */
     private var viewer: Viewer? = null
     private val auto = Autopilot(System.nanoTime())
-    /** Julia mode (Settings.julia, default since mandel 1.7): c morphs, planned on the probe thread. */
-    private val jp = JuliaPilot(System.nanoTime())
+    /** Julia mode (Settings.julia, default since mandel 1.7): c morphs (planned on the probe thread) while the view dives (1.8). */
+    private val jd = JuliaDive(System.nanoTime())
+    private val jp get() = jd.pilot
     private val planRnd = java.util.Random(System.nanoTime() xor 0x5DEECE66DL)
     @Volatile private var planResult: DoubleArray? = null
     @Volatile private var planDone = false
-    @Volatile private var juliaScan: JuliaScore? = null
-    private var lastJuliaScan: JuliaScore? = null
 
     private var lastFetchAt = 0L
     private var renderedAt = 0L
     private var nextDue = 0L
     private var lastStepAt = 0L
     private var firstAfterStart = true
+    private var startAt = 0L
+    private var wakeRenderMs = -1L
+    private var lateMax = 0L
 
     @Volatile private var probeBusy = false
     @Volatile private var probeResult: ProbeResult? = null
@@ -118,11 +125,18 @@ object Engine {
         h.post { active.remove(id); saveActive(); evaluate() }
     }
 
-    /** Called by SettingsActivity after a change. */
+    /** Called by SettingsActivity after a change. Off <-> on starts or stops the loop and refreshes the face. */
     fun settingsChanged(ctx: Context) {
         ensureStarted(ctx)
-        h.post { if (running) { h.removeCallbacks(tick); h.post(tick) } }
+        h.post {
+            evaluate()
+            if (running) { h.removeCallbacks(tick); h.post(tick) }
+            ComplicationDataSourceUpdateRequester.create(app, ComponentName(app, LiveMandelService::class.java)).requestUpdateAll()
+        }
     }
+
+    /** Background set to Off (magic-todo 93fr): the face gets plain black and nothing renders. */
+    fun off(): Boolean = inited && Settings.off(app)
 
     /** The viewer is resumed and has a surface of this size; render there until [detachViewer]. */
     fun attachViewer(ctx: Context, surface: Surface, width: Int, height: Int) {
@@ -141,17 +155,23 @@ object Engine {
     /** Viewer came or went: drop the renderer (pbuffer and window never coexist, eglTerminate is shared) and re-tick. */
     private fun switched() {
         renderer?.release(); renderer = null
+        frames.clear()   // frames queued before the viewer opened are stale once it closes
         evaluate()
         if (running) { h.removeCallbacks(tick); h.post(tick) }
     }
 
     fun fetch(): Bitmap? {
         fetched.incrementAndGet()
+        val bmp = frames.take(SystemClock.elapsedRealtime())
         if (inited) h.post {
             lastFetchAt = SystemClock.elapsedRealtime()
+            if (wakeRenderMs >= 0) {
+                Log.i(TAG, "wake: first frame rendered %d ms after start, fetched %d ms after start".format(wakeRenderMs, lastFetchAt - startAt))
+                wakeRenderMs = -1
+            }
             if (FREEZER == Freezer.CHAIN && running && SystemClock.elapsedRealtime() >= nextDue) { h.removeCallbacks(tick); tick.run() }
         }
-        return latest
+        return bmp
     }
 
     private fun saveActive() {
@@ -161,22 +181,30 @@ object Engine {
     private fun evaluate() {
         if (Thread.currentThread() != h.looper.thread) { h.post { evaluate() }; return }
         val on = dm.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
-        val want = (active.isNotEmpty() || viewer != null) && on
+        val want = ((active.isNotEmpty() && !Settings.off(app)) || viewer != null) && on
         if (want && !running) {
             running = true
             firstAfterStart = true
+            h.removeCallbacks(releaseIdle)
+            startAt = SystemClock.elapsedRealtime(); wakeRenderMs = -1
             lastFetchAt = SystemClock.elapsedRealtime()
             lastStepAt = SystemClock.elapsedRealtime()
             statsAt = lastStepAt; rendered = 0; gpuSum = 0.0; statsFetched = fetched.get()
-            Log.i(TAG, "start (slots=${active.size} viewer=${viewer != null})")
+            Log.i(TAG, "start (slots=${active.size} viewer=${viewer != null} set=${Settings.set(app)})")
             h.post(tick)
         } else if (!want && running) {
             running = false
             h.removeCallbacks(tick)
-            renderer?.release(); renderer = null
-            Log.i(TAG, "stop (slots=${active.size} viewer=${viewer != null} displayOn=$on)")
+            frames.clear()
+            // Face: keep the GL context through ambient (no CPU or GPU use while idle) so the wake doesn't pay
+            // for eglInitialize + shader compile and a fresh governor's 2-4 s of over-budget frames.
+            if (viewer == null && Settings.keepGl(app)) h.postDelayed(releaseIdle, KEEP_GL_MS)
+            else { renderer?.release(); renderer = null }
+            Log.i(TAG, "stop (slots=${active.size} viewer=${viewer != null} displayOn=$on set=${Settings.set(app)})")
         }
     }
+
+    private val releaseIdle = Runnable { if (!running) { renderer?.release(); renderer = null; Log.i(TAG, "GL released after idle") } }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -187,30 +215,42 @@ object Engine {
             // most one frame per 400 ms until the consumer is back.
             val v = viewer
             if (v == null && now - lastFetchAt > BACKPRESSURE_MS && now - renderedAt < BACKPRESSURE_MS) { held++; h.postDelayed(this, 10); return }
+            // and never more than FrameQueue.MAX frames ahead of the fetches that show them
+            if (v == null && frames.size() >= FrameQueue.MAX) { held++; h.postDelayed(this, 10); return }
+            if (nextDue > 0 && !firstAfterStart) lateMax = maxOf(lateMax, now - nextDue)
+            frames.fifo = Settings.fifo(app)
             val rate = Settings.rate(app)
             val interval = if (v != null) Settings.viewerIntervalMs(rate) else Settings.intervalMs(rate)
             auto.secPerOctave = Settings.secPerOctave(app)
-            jp.secPerOctave = auto.secPerOctave
+            jd.secPerOctave = auto.secPerOctave
             val julia = Settings.julia(app)
             try {
                 if (renderer?.julia?.let { it != julia } == true) { renderer?.release(); renderer = null }
                 val r = renderer ?: (if (v == null) GlRenderer(app, julia = julia) else GlRenderer(app, v.surface, v.w, v.h, julia)).also { renderer = it }
                 if (julia) {
                     if (planDone) { planDone = false; jp.offerPlan(planResult) }
-                    juliaScan?.let { jp.onScan(it); lastJuliaScan = it; juliaScan = null }
+                    probeResult?.let { jd.onProbe(it); lastProbe = it; probeResult = null }
                 } else probeResult?.let { auto.onProbe(it); lastProbe = it; probeResult = null }
                 // advance the dive by the time since the last frame (capped, in 0.1 s steps)
                 var dt = minOf((now - lastStepAt) / 1000.0, Settings.maxStep(rate))
                 if (firstAfterStart) dt = minOf(dt, 0.1)
-                while (dt > 1e-9) { val s = minOf(dt, 0.1); if (julia) jp.step(s) else auto.step(s); dt -= s }
+                val frameDt = dt
+                while (dt > 1e-9) { val s = minOf(dt, 0.1); if (julia) jd.step(s) else auto.step(s); dt -= s }
                 lastStepAt = now
-                if (julia) maybeJuliaProbe(now) else maybeProbe(now, r.governor.nMax)
-                val bmp = if (julia) r.render(jp.cx, jp.cy, jp.z, jp.angle) else r.render(auto.cx, auto.cy, auto.z, auto.angle)
+                if (julia) maybeJuliaProbe(now, r.governor.nMax) else maybeProbe(now, r.governor.nMax)
+                val jv = jd.view
+                val p = if (julia) jv else auto
+                // render a smoothed follower of the pilot's camera (Settings.smoothCam); a set change snaps it
+                if (camJulia != julia || !Settings.smoothCam(app)) { cam.reset(); camJulia = julia }
+                if (julia) cam.step(frameDt, p.cx, p.cy, p.z, Autopilot.JULIA_HOME_Z, Autopilot.JULIA_MAX_Z)
+                else cam.step(frameDt, p.cx, p.cy, p.z, 0.0, Autopilot.MAX_Z)
+                val bmp = if (julia) r.render(cam.x, cam.y, cam.z, p.angle, jp.cx, jp.cy) else r.render(cam.x, cam.y, cam.z, p.angle)
                 rendered++; gpuSum += r.lastMs
                 renderedAt = SystemClock.elapsedRealtime()
+                if (firstAfterStart) wakeRenderMs = renderedAt - startAt
                 firstAfterStart = false
                 if (v == null) {
-                    latest = bmp
+                    if (bmp != null) frames.push(bmp, renderedAt)
                     val tq = SystemClock.elapsedRealtime()
                     ComplicationDataSourceUpdateRequester.create(app, ComponentName(app, LiveMandelService::class.java)).requestUpdateAll()
                     reqMs += SystemClock.elapsedRealtime() - tq
@@ -240,15 +280,17 @@ object Engine {
         }
     }
 
-    /** Julia: plan the next waypoint when the pilot needs one, and rescore the current c for framing. */
-    private fun maybeJuliaProbe(now: Long) {
+    /** Julia: plan the next waypoint when the pilot needs one, and probe the dive's view of J(c). */
+    private fun maybeJuliaProbe(now: Long, nMax: Int) {
         if (probeBusy) return
         val needPlan = jp.needsPlan()
         if (!needPlan && now - lastProbeAt < PROBE_EVERY_MS) return
         lastProbeAt = now
         probeBusy = true
         val from = if (needPlan) jp.planFrom() else null
-        val cr = jp.cx; val ci = jp.cy
+        val jc = jd.c
+        val v = jd.view
+        val cx = v.cx; val cy = v.cy; val z = v.z; val a = v.angle
         probeH.post {
             try {
                 if (from != null) {
@@ -257,7 +299,7 @@ object Engine {
                     Log.i(TAG, "julia waypoint %s in %d ms".format(planResult?.let { "%.5f%+.5fi".format(it[0], it[1]) } ?: "none (fallback)", SystemClock.elapsedRealtime() - t0))
                     planDone = true
                 }
-                juliaScan = JuliaProbe.scan(cr, ci)
+                probeResult = Probe.scan(cx, cy, z, a, nMax, jc)
             } finally { probeBusy = false }
         }
     }
@@ -267,12 +309,13 @@ object Engine {
         if (now - statsAt < 5000) return
         val sec = (now - statsAt) / 1000.0
         val f = fetched.get()
-        val view = if (r.julia) "julia c=%.5f%+.5fi width=%.2f near=%.0f%%".format(jp.cx, jp.cy, jp.width, (lastJuliaScan?.nearFrac ?: 0.0) * 100)
+        val view = if (r.julia) "julia c=%.5f%+.5fi z=%.2f %s boundary=%.0f%% interior=%.0f%%".format(jp.cx, jp.cy, jd.view.z, jd.view.phase,
+            (lastProbe?.boundaryFrac ?: 0.0) * 100, (lastProbe?.interiorFrac ?: 0.0) * 100)
         else "z=%.2f %s interior=%.0f%%".format(auto.z, auto.phase, (lastProbe?.interiorFrac ?: 0.0) * 100)
-        Log.i(TAG, (if (viewer != null) "viewer " else "") + "rendered/s=%.2f fetched/s=%.2f gpuMs=%.1f nMax=%d scale=%.2f %s reqMs=%.1f tickMs=%.1f held=%d".format(
+        Log.i(TAG, (if (viewer != null) "viewer " else "") + "rendered/s=%.2f fetched/s=%.2f gpuMs=%.1f nMax=%d scale=%.2f %s reqMs=%.1f tickMs=%.1f held=%d lateMax=%d %s".format(
             rendered / sec, (f - statsFetched) / sec, if (rendered > 0) gpuSum / rendered else 0.0,
-            r.governor.nMax, r.governor.scale, view, reqMs.toDouble() / maxOf(1, rendered), totMs.toDouble() / maxOf(1, rendered), held))
-        held = 0
+            r.governor.nMax, r.governor.scale, view, reqMs.toDouble() / maxOf(1, rendered), totMs.toDouble() / maxOf(1, rendered), held, lateMax, frames.stats()))
+        held = 0; lateMax = 0
         reqMs = 0; totMs = 0
         statsAt = now; rendered = 0; gpuSum = 0.0; statsFetched = f
     }

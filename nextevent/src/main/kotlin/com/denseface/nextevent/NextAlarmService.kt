@@ -1,14 +1,13 @@
 package com.denseface.nextevent
 
 import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
-import android.provider.AlarmClock
 import android.text.format.DateFormat
+import android.util.Log
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
@@ -32,19 +31,22 @@ import java.util.Locale
  * RANGED_VALUE (Dense's top slot asks for it first): the same text and title, value = minutes until it
  * rings, counting down live (a dynamic value), max ALARM_MAX, which tells the face to colour the time
  * by how soon it is (the next event's countdown scale). No alarm: text "Set" (the face shows the alarm
- * icon only). Tap: the alarm's own "show" intent (its app's alarm list), else Clock's alarm list.
+ * icon only). Tap: the quick-alarm screen (2.0, QuickAlarmActivity), which links on to Clock's list.
  */
 class NextAlarmService : SuspendingComplicationDataSourceService() {
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? =
-        build(type, System.currentTimeMillis() + 8 * HOUR, null)
+        build(type, System.currentTimeMillis() + 8 * HOUR)
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData {
         val next = getSystemService(AlarmManager::class.java).nextAlarmClock
-        return build(request.complicationType, next?.triggerTime, next?.showIntent)
+        // 321j: one line per update, so `logcat -s DenseAlarm` shows what the face was told and which app set it.
+        Log.i(TAG, "type=${request.complicationType} next=${next?.triggerTime?.let { Instant.ofEpochMilli(it) }} " +
+            "by=${next?.showIntent?.creatorPackage}")
+        return build(request.complicationType, next?.triggerTime)
     }
 
-    private fun build(type: ComplicationType, at: Long?, show: PendingIntent?): ComplicationData {
+    private fun build(type: ComplicationType, at: Long?): ComplicationData {
         fun txt(s: String) = PlainComplicationText.Builder(s).build()
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
@@ -53,10 +55,8 @@ class NextAlarmService : SuspendingComplicationDataSourceService() {
             DateTimeFormatter.ofPattern("EEE", Locale.getDefault()).format(Instant.ofEpochMilli(it).atZone(zone))
         }
         val desc = txt(if (at == null) "No alarm set" else "Next alarm ${listOfNotNull(day, time).joinToString(" ")}")
-        val tap = show ?: PendingIntent.getActivity(
-            this, 2, Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
+        // 2.0 (DENSE-qndvnv): always the quick-alarm screen, which also links to the alarm's own app.
+        val tap = QuickAlarm.showPI(this)
         val icon = MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.ic_alarm)).build()
         return when (type) {
             ComplicationType.RANGED_VALUE -> {
@@ -77,8 +77,10 @@ class NextAlarmService : SuspendingComplicationDataSourceService() {
     /** Updates the complication as soon as an alarm is set, changed, dismissed or rings. */
     class Changed : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, NextAlarmService::class.java))
-                .requestUpdateAll()
+            requestUpdate(context)
+            if (intent.action != AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED) {
+                NextEventService.requestUpdate(context)
+            }
         }
     }
 
@@ -87,8 +89,17 @@ class NextAlarmService : SuspendingComplicationDataSourceService() {
         const val ALARM_MAX = 525_602f
         /** Text when no alarm is set; the face shows the alarm icon alone (gen_watchface.py RECT_SLOTS idle words). */
         const val IDLE = "Set"
+        private const val TAG = "DenseAlarm"
         private const val HOUR = 3_600_000L
         private const val DAY = 24 * HOUR
+
+        fun requestUpdate(ctx: Context) {
+            // Can fail before the first unlock after a reboot (QuickAlarm.Reschedule); the face asks again later.
+            runCatching {
+                ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, NextAlarmService::class.java))
+                    .requestUpdateAll()
+            }
+        }
 
         /** "6:15AM" (the look Clock's own complication had on the face), "18:15" in 24-hour mode. */
         fun timeLabel(ms: Long, zone: ZoneId, is24: Boolean): String =

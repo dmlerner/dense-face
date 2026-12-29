@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Foam earplug, tilted: a plain rounded bullet with a flared base. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="45">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M24,-2C17,-2 14,4 14,12V34L9,49H39L34,34V12C34,4 31,-2 24,-2z" />
+    </group>
+</vector>

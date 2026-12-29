@@ -24,7 +24,8 @@ object Probe {
     const val NEAR_PX = 3.0
     const val BAIL2 = 1e6
 
-    fun scan(cx: Double, cy: Double, z: Double, angle: Double, nMax: Int): ProbeResult {
+    /** Mandelbrot view, or with [jc] = (re, im) the Julia set J(jc) (pixel = z0, derivative dz/dz0). */
+    fun scan(cx: Double, cy: Double, z: Double, angle: Double, nMax: Int, jc: DoubleArray? = null): ProbeResult {
         val w = 3.0 * Math.pow(2.0, -z)
         val pitch = w / VIEW_PX
         val ca = cos(angle)
@@ -39,16 +40,20 @@ object Probe {
             val v = ((j + 0.5) / GRID - 0.5) * 0.5
             val x0 = cx + (u * ca - v * sa) * w
             val y0 = cy + (u * sa + v * ca) * w
-            var x = 0.0; var y = 0.0; var dx = 0.0; var dy = 0.0
+            // Mandelbrot: z0 = 0, c = pixel, der = dz/dc. Julia: z0 = pixel, c = jc, der = dz/dz0.
+            val cr = jc?.get(0) ?: x0; val ci = jc?.get(1) ?: y0
+            val one = if (jc == null) 1.0 else 0.0
+            var x = if (jc == null) 0.0 else x0; var y = if (jc == null) 0.0 else y0
+            var dx = 1.0 - one; var dy = 0.0
             var n = 0
             var a = 0.0
             while (n < nMax) {
-                // der = 2 z der + 1 (dz/dc), then z = z^2 + c
-                val ndx = 2 * (x * dx - y * dy) + 1
+                // der = 2 z der (+ 1), then z = z^2 + c
+                val ndx = 2 * (x * dx - y * dy) + one
                 val ndy = 2 * (x * dy + y * dx)
                 dx = ndx; dy = ndy
-                val nx = x * x - y * y + x0
-                y = 2 * x * y + y0
+                val nx = x * x - y * y + cr
+                y = 2 * x * y + ci
                 x = nx
                 n++
                 a = x * x + y * y

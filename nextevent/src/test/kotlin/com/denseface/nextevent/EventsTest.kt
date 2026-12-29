@@ -20,7 +20,8 @@ class EventsTest {
 
     @Test fun today() = assertEquals("2:30 – 3:30 PM", label("2026-11-15T14:30", "2026-11-15T15:30"))
     @Test fun todayAcrossNoon() = assertEquals("11:30 AM – 12:30 PM", label("2026-11-15T11:30", "2026-11-15T12:30"))
-    @Test fun inProgress() = assertEquals("now – 12:00 PM", label("2026-11-15T11:00", "2026-11-15T12:00"))
+    @Test fun inProgress() = assertEquals("11:00 AM – 12:00 PM", label("2026-11-15T11:00", "2026-11-15T12:00"))
+    @Test fun inProgressSameHalf() = assertEquals("11:00 – 11:40 AM", label("2026-11-15T11:00", "2026-11-15T11:40"))
     // Now is 11:20: a tomorrow time that is still to come today gets "Tmrw"; one already past doesn't.
     @Test fun tomorrowLaterThanNow() = assertEquals("Tmrw 2:30 PM", label("2026-11-16T14:30", "2026-11-16T15:30"))
     @Test fun tomorrowEarlierThanNow() = assertEquals("8:00 AM", label("2026-11-16T08:00", "2026-11-16T09:00"))
@@ -75,18 +76,48 @@ class EventsTest {
         assertEquals(meeting, pickNext(listOf(workBlock, meeting), now))
     }
 
-    @Test fun minutesLeftInEvent() {
-        assertEquals(25f, minutesLeft(Event("x", ms("2026-11-15T11:00"), ms("2026-11-15T11:45:59"), false), now))
-        assertEquals(0f, minutesLeft(Event("x", ms("2026-11-15T13:00"), ms("2026-11-15T14:00"), false), now))
-        assertEquals(0f, minutesLeft(Event("x", allDay("2026-11-15"), allDay("2026-11-16"), true), now))
+    private fun timed(b: String, e: String) = Event("x", ms(b), ms(e), false)
+
+    @Test fun signedValueBeforeStart() {
+        val e = timed("2026-11-15T13:30:59", "2026-11-15T14:30")
+        assertEquals(130.98f, countdownValue(e, now), 0.01f)
+        assertEquals(-59.02f, countdownMin(e), 0.01f) // 59 min 1 s long
+    }
+
+    @Test fun signedValueGoesNegativeAfterStart() {
+        val e = timed("2026-11-15T11:00", "2026-11-15T11:45:59") // began 20 min ago, 45 min long
+        assertEquals(-20f, countdownValue(e, now), 0.001f)
+        assertEquals(-45.98f, countdownMin(e), 0.01f)
+        assertEquals(25f, Math.floor((countdownValue(e, now) - countdownMin(e)).toDouble()).toFloat()) // the "25m left" drawn
+    }
+
+    @Test fun signedValueClampedToRange() {
+        val longAgo = timed("2026-11-15T09:00", "2026-11-15T10:00") // already over: clamp to min
+        assertEquals(-60f, countdownValue(longAgo, now), 0.001f)
+        assertEquals(525_600f, countdownValue(timed("2028-11-15T11:20", "2028-11-15T12:00"), now))
+    }
+
+    @Test fun valueSignSeparatesNotBegunFromBegun() {
+        val soon = timed("2026-11-15T11:20:30", "2026-11-15T12:20") // begins in 30 s: positive, below 1
+        val just = timed("2026-11-15T11:19:30", "2026-11-15T12:20") // began 30 s ago: negative
+        assert(countdownValue(soon, now) > 0f && countdownValue(soon, now) < 1f)
+        assert(countdownValue(just, now) < 0f)
+    }
+
+    @Test fun signedValueAllDayIsZero() {
+        val e = Event("x", allDay("2026-11-16"), allDay("2026-11-17"), true)
+        assertEquals(0f, countdownValue(e, now))
+        assertEquals(0f, countdownMin(e))
+    }
+
+    @Test fun boundaryIsNextStartOrEnd() {
+        val block = timed("2026-11-15T09:00", "2026-11-15T17:00")
+        val meeting = timed("2026-11-15T11:40", "2026-11-15T12:10")
+        assertEquals(ms("2026-11-15T11:40") + 1000, nextBoundary(listOf(block, meeting), now))
+        assertEquals(ms("2026-11-15T17:00") + 1000, nextBoundary(listOf(block), now))
+        assertNull(nextBoundary(listOf(Event("x", allDay("2026-11-16"), allDay("2026-11-17"), true)), now))
+        assertNull(nextBoundary(emptyList(), now))
     }
 
     @Test fun pickNothing() = assertNull(pickNext(emptyList(), now))
-
-    @Test fun minutesUntilStart() {
-        assertEquals(130f, minutesUntil(Event("x", ms("2026-11-15T13:30:59"), ms("2026-11-15T14:00"), false), now))
-        assertEquals(0f, minutesUntil(Event("x", ms("2026-11-15T11:15"), ms("2026-11-15T12:00"), false), now))
-        assertEquals(0f, minutesUntil(Event("x", allDay("2026-11-16"), allDay("2026-11-17"), true), now))
-        assertEquals(525_600f, minutesUntil(Event("x", ms("2028-11-15T11:20"), ms("2028-11-15T12:00"), false), now))
-    }
 }

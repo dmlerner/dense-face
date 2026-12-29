@@ -8,7 +8,7 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
 ```
        ╭── 🔈 40 dB ── NoiseDose arc ┬ 👟 2,580 ── steps arc ──╮
               [ ⏰ 6:15AM (time red..green by how soon) ]
-                   10:42        ✉ 3      (digital time / unread, native)
+      ✉ 3          10:42     ⑁ 23m   (unread / time / seated time, or "+240 / 3m" walking)
                                          (interval timer ring at 9 o'clock, stopwatch at 3,
    ( W3 )  W46 ·   Nov 15     [ 12:07 ]   on the same line since 5.1; week / quarter ring and
    (0:16) (Q4)·   Sun   ◐    [ ⏱ idle ]   date + day, all native, gap on the centre line;
@@ -39,6 +39,15 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   battery arc has a battery glyph; when the stopwatch says "Start" or the alarm says "Set", the slot shows the
   source's icon instead of the word (the last field of a RECT_SLOTS entry lists those idle words);
   the idle interval timer shows its icon too. An image-only complication still shows its image.
+- **Earplugs** (6.2, magic-todo 2r9v, Alex: "show an icon that shows if we have ear plugs in and which kind,
+  no ear plugs no icon ... right by the decibel measurement ... a little bit counterclockwise from it"): just
+  past the dB number, a flanged plug with its filter's number ("9", "15", "25", or a custom plug's dB), or a
+  foam plug with no number. NoiseDose sends the icon as the complication's image and the number as its title,
+  at once when the plugs are toggled on either device and when its auto-off passes. Drawn by `plug_badge()`;
+  the number is left out when the level has 3 digits (no room). docs/screenshots/earplug-icon-6.2.png (each
+  kind, then plugs out; emulator, no level measured there so the dB reads "-"). It stays on the
+  dimmed always-on screen (earplug-icon-6.2-dimmed.png); that redraws once a minute, so plugs toggled while
+  dimmed show at the next minute or on wake.
 - **Next alarm** (top slot, 5.1, magic-todo r96n, Alex: "alarm icon should always be white (with the
   alarm time itself using color coding to show how soon it is, same system as the calendar
   countdown)"): the alarm icon, always in the text colour, then the time ("6:15AM"), red at 15 min
@@ -47,18 +56,67 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   Dense's own **Next alarm with countdown** (`nextevent/.../NextAlarmService.kt`, in the Next event
   app): `AlarmManager.getNextAlarmClock()` (any alarm app), RANGED_VALUE with the minutes until it
   rings as a live value and max `ALARM_MAX` as the marker; updated on `NEXT_ALARM_CLOCK_CHANGED`. Tap
-  opens the alarm's own app (its alarm list). No alarm: the icon alone, centred. Any other source in
+  opens the **quick alarm** screen (Next event 2.0, below; before 2.0 the alarm's own app). No alarm: the icon alone, centred. Any other source in
   that slot gets the white icon and its text in the soft shade. The icon breaks "constant icons
   aren't drawn" on purpose: with the time coloured, the soft shade no longer marks the readout.
-- **Interval Timer** (slot 7, `SIDE_SLOT`): at 9 o'clock, across from the stopwatch and centred on
+  **Next event 1.8** (magic-todo 321j, Alex: "pick a better alarm icon"): the icon is an outlined
+  alarm clock (ring, hands, bells, legs); 1.5-1.7's was a filled disc that hid its own hands, a white
+  blob at 30 px. The source also refreshes on TIME_SET / TIMEZONE_CHANGED and logs each update
+  (`adb logcat -s DenseAlarm`: the time it sent and the app that set the alarm), for when the slot
+  shows the icon alone while an alarm is set (Alex saw that on 2026-12-04). Checked on the watch
+  the same evening (magic-todo 4vn5): the system had no alarm pending (`dumpsys alarm`, "Next alarm
+  clock" empty; Clock's two alarms that day had rung and been dismissed), the top slot was on Dense's
+  source (it asked for RANGED_VALUE right after the 2.0 install, log `next=null`), and Clock's phone
+  alarm sync was off (no active `alarm_sync` capability on watch or phone in the WearableService
+  dump), so no alarm was hidden from `getNextAlarmClock()`. Wear Clock 6.x does register its alarms
+  with `setAlarmClock` (emulator: a Clock alarm showed up as "Next alarm clock" and on the face as
+  "6:15AM" next to the icon). So icon-only meant no alarm; if it happens with one set, read `DenseAlarm`.
+  A **locked** watch (e.g. on the charger) blanks every app complication, this slot included: that is
+  the system, not the face.
+  One-off alarms: no app can be the default (Gemini always uses Google Clock), and Wear Clock keeps
+  one-time alarms after they ring even when made with SET_ALARM + SKIP_UI (emulator, 2026-12-04).
+- **Quick alarm** (Next event 2.0, DENSE-qndvnv; Alex: "one off alarms instead of alarms that
+  clutter up a list forever"). Tap the alarm slot: since 2.4 (magic-todo kf9x), it always opens the
+  one-off alarm time picker directly (starting at the last time picked, 7:00 AM the first time; the
+  next time the clock reads it, today or tomorrow) and has no link to Clock's recurring alarms.
+  When one or more quick alarms are pending, a compact **Cancel 7:00AM** button sits at the top of
+  the picker to cancel the next one. Since 2.1 (magic-todo vcgr) several quick alarms can be
+  pending; picking a minute that is already set doesn't double it. Only the earliest is registered with AlarmManager (so the slot shows the next
+  one); when it rings the next is registered. Two due at once, or one coming due while another rings,
+  ring as one (the ring restarts its 10 minutes). Snooze and Dismiss affect only the ringing one.
+  A 2.0 alarm still pending is moved into the list on first run. Once it rings and is dismissed,
+  nothing is left anywhere. Code: `nextevent/.../QuickAlarm.kt`, `RingService.kt`, `RingActivity.kt`,
+  `QuickAlarmActivity.kt`; logs `adb logcat -s DenseQuickAlarm`.
+  - It is an `AlarmManager.setAlarmClock` alarm (exact, wakes the watch, through Doze), so the slot
+    shows it like Clock's. Stored as a local date-time in device-protected storage and re-registered on
+    `LOCKED_BOOT_COMPLETED` (a reboot overnight rings without unlocking), boot, app update, clock and
+    zone change, and whenever the screen opens; missed by under 1 h (watch off) it rings at once.
+  - Ringing: **vibration only, never a tone**, 0.8 s on / 0.6 s off with alarm
+    usage (goes through Do Not Disturb and bedtime mode), in a `systemExempted` foreground service with
+    a notification (Snooze 10m / Dismiss), and a full-screen ring screen (the time, Snooze 10m,
+    Dismiss) over the lock screen. Unanswered for 10 min it snoozes itself, twice, then stops.
+  - Opening the ring screen: Wear's system UI ignores a sideloaded app's full-screen intent, Android 15+
+    blocks a background service from opening an activity, and AlarmManager's activity intents are
+    blocked too (all seen on the emulator). What works: **"display over other apps"
+    (`SYSTEM_ALERT_WINDOW`) granted over adb** plus a 1-px overlay for 3 s while the service opens
+    the screen. Without that app-op it still vibrates and the notification's buttons work. Google
+    Clock does it with a system-only permission.
+  - Tested on DenseW6 (Wear OS 6, 2026-12-04; 2.1's several alarms, merge-while-ringing, cancel one, snooze with others pending and the 2.0 migration on 2026-12-05): picker, set, rings from doze with the screen woken,
+    snooze re-arms +10 min, dismiss leaves no alarm, overlay or notification, reboot re-arms, and a
+    reboot with a PIN and no unlock still rings over the lock screen. Debug builds have
+    `adb shell am broadcast -n com.denseface.nextevent/.SetQuickAlarm --ei in_s 30` (adds one; `-1` cancels all).
+  - Not covered: alarms set by voice (Gemini always uses Clock).
+- **Interval Timer** (slot 7, `SIDE_SLOT`; default provider `com.wearinterval`, wearinterval2, since 2026-12-01, replacing the retired `com.intervaltimer`): at 9 o'clock, across from the stopwatch and centred on
   its line (5.1, magic-todo r96n, Alex: "timer and stopwatch at the same y coordinate (but still
   opposite sides of watch)"; 1.5-5.0 it sat left of the digital time), the title ("W3", dim) over
   the time left ("0:16") inside a full ring of the interval (since 2.0; Alex: "a full arc, not
   just a tiny little bar"). The ring fills from 12 o'clock and empties as the interval runs down; its
   track goes dark in ambient like the bezel arcs. `TIMER_RING`, 76 across, between the UV index on the
   bezel and the W46/Q4 block (NoiseDose's label got back its full 60° span, which 1.5-5.0 cut to 48°
-  to clear the ring). A value too long for the ring ("12:30") ends
-  in "…". Idle (no title, or "Ready") it would only
+  to clear the ring). The value's size follows its length (5.5, DENSE-9snnka; 28 cut wearinterval2's
+  "29:54" to "29…"): 28 up to 4 characters ("0:55"), 23 for 5 ("29:54"), 18 from 6 ("1:14:51"),
+  one text per size shown by alpha on `textLength`, which follows the live dynamic text (checked on the
+  emulator with 30:00 and 1h15m intervals, ambient too). Anything still too long ends in "…". Idle (no title, or "Ready") it would only
   say its setup ("8×20/10"), which doesn't fit there, so it shows the timer's icon; tap opens the app.
 - **Rectangle slots** accept short text, long text, ranged value, goal, weighted elements, icon and
   small image, and lay each type out to fill the slot (icon + text, dim title line, progress bar).
@@ -68,14 +126,46 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   **countdown**, drawn as a third line where the moon was: "in 3d 4h" / "in 2h 5m" / "in 14m" until
   the event starts, red at 15 min through amber (~2 h) to green from 24 h, on a log scale
   (`COUNTDOWN_*`, `countdown()`; Alex: "green at >24h fading to red at 15m"; linear would leave
-  everything under ~12 h red). Nothing once the event has started, or for all-day events. The value
-  is a dynamic value (platform time until the start, in minutes), so it counts down every minute
+  everything under ~12 h red). Nothing for all-day events. The value
+  is a dynamic value (platform time until the start), so it counts down every minute
   between the source's 5-minute updates. A max of `COUNTDOWN_MAX` (a year of minutes) marks it as a
   countdown; any other ranged source in that slot gets the usual bar.
   Since 4.5 (magic-todo m5ph, Alex: "show time left in current event when in an event"), while you're
   in an event the slot shows that event and the third line is the **time left**: "25m left" /
-  "1h 5m left", red at 5 min through amber to green from 1 h (`LEFT_*`). Next event marks it with a
-  max of `LEFT_MAX` (a year of minutes + 1); the value counts down live to the event's end.
+  "1h 5m left", red at 5 min through amber to green from 1 h (`LEFT_*`).
+  **5.2 / Next event 1.6** (magic-todo s1by, Alex: the minutes and hours must show close to the event
+  too, and during an event the time left). Two bugs, both seen on the emulator (docs/screenshots/
+  bottom-slot-states-5.1-bug.png): (1) the third line was blank from about 2 h before the start, because
+  the countdown picked "d h" / "h m" / "m" with a nested Condition on the live value and that stopped
+  drawing once the value fell into a lower branch (only an event more than a day out, or the first
+  render, showed); `countdown()` now draws every variant and sets its alpha from the value, no
+  Condition on it. (2) During an event the line stayed blank until the next data update, because "left"
+  was a different data shape and Wear OS throttles updates. Next event now sends ONE shape for a timed
+  event: value = minutes until the start (live, fractional, negative after it), min = minus the event's
+  length, max `COUNTDOWN_MAX`. The face draws "in <v>" while v >= 1 ("in <1m" up to the start), "<v - min> left"
+  once v < 0 ("<1m left" the last minute), and nothing for all-day (value 0, min 0). So it flips from
+  countdown to time left at the start by itself (checked live on the emulator: "in <1m" then "59m
+  left" with no forced update). The old `LEFT_MAX` data still draws. Because nothing refreshes the
+  event picked, Next event also sets a one-shot alarm (exact via USE_EXACT_ALARM, else inexact) at the
+  next start or end of any timed event, which asks for a fresh complication: an event ends and the next
+  one appears on time. The 300 s period stays as backup. docs/screenshots/countdown-close.png,
+  time-left.png, bottom-slot-states-5.2.png.
+  **5.3 / Next event 1.7** (magic-todo hts5, Alex: "during an event the start time should still show
+  instead of just saying now but maybe we can color code to indicate that we are in the event"): the
+  time line keeps the start, "2:30 – 3:30 PM" (was "now – 3:30 PM"), and turns the status Cool colour
+  (blue; amber with Night status colours, mid grey in Greyscale) instead of dim from the start to the end.
+  It flips on the live value, like the countdown, with no update at the start (checked on the emulator:
+  "Flip" 1 min out went blue at its start). docs/screenshots/in-event-5.3.png.
+  On the watch (2026-11-30, magic-todo yzej): installed; a temporary 30-min calendar event running at
+  the time reached the slot as "Dense face test" / "8:34 – 9:04 PM" (face runtime log,
+  `DWF:WearComplicationProvider [18:TITLE]`), with the end alarm at 21:04:01. The blue itself can't be
+  screenshotted on the charger: the pattern-locked watch redacts the slot, so the blue was checked on
+  the wrist instead: Alex saw the "Housekeeper" event's line blue on 2026-12-03 (magic-todo fa41). *Forcing a fresh query:*
+  Wear throttles the 5-min update period, so `install -r` the Next event APK again to get one at once.
+  *Test hook:* the debug build of Next event (never the release) has a receiver that fakes events:
+  `adb -s EMU shell am broadcast -n com.denseface.nextevent/.SetFakeEvents --es spec "'Dentist,130,190,0;Standup,-10,50,0'"`
+  (title,beginOffsetMin,endOffsetMin,allDay; offsets from the moment of the broadcast; empty spec clears). Install
+  `nextevent-debug.apk` on the emulator and the bottom slot (default source Next event) shows them.
   **Changing a slot's types doesn't change a saved choice's type**: after 4.4 the watch kept asking Next
   event for LONG_TEXT. Re-picking the source in the editor fixes that; 4.4 was switched over by
   briefly installing a build without LONG_TEXT in the slot (and its system fallback set to
@@ -95,8 +185,141 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
 - **Battery** (WFF's own source, no slot): the bottom-left arc, filled to the percent, with a battery
   glyph that fills and "82%", all in the status colour of the charge (red at 20% and below, amber
   at 50, green from 80; since 4.0, was red-orange at 20% and below). (1.3 had a thin gray inner ring, which
-  Alex couldn't identify as battery; 1.4 put it left of the time.) **Unread notifications**: right
-  of the time, an envelope over the count, only when there are any.
+  Alex couldn't identify as battery; 1.4 put it left of the time.) **Unread notifications**: left (right until 5.9)
+  of the time, an envelope over the count, only when there are any. Since 5.6 (magic-todo 4mbh,
+  Alex: "exclude noise dose and [the] interval timer") the count leaves out NoiseDose, the interval
+  timer (wearinterval2) and every foreground-service, ongoing or group-summary notification: Wear's
+  own `[UNREAD_NOTIFICATION_COUNT]` counts them all and WFF can't filter it, so Live Mandelbrot's
+  notification listener (`mandel/.../UnreadCount.kt`) counts instead and the background slot (now
+  LONG_TEXT: the frame is its image, the count its text) hands the number to the face. Two
+  differences from the system count: it counts notifications still in the stream, read or not
+  (Android gives a listener no "seen" flag), and it is drawn by the background slot, so it sits
+  under the hands. On the watch (2026-12-05) the slot came up LONG_TEXT by itself on install; with
+  NoiseDose measuring and no other news there was no envelope, and a test notification made it read
+  1 (docs/screenshots/watch-5.6-unread.png). Since 5.7 / Live Mandelbrot 2.1 (magic-todo zhtc, Alex: "exclude process[es], I hate that these
+  are conflated") it also leaves out anything that shows a running thing rather than news: can't-clear
+  notifications, a progress bar, media controls (a paused player too), and the categories progress,
+  service, transport, stopwatch, navigation, workout, call, alarm, status, system and location
+  sharing. And it never falls back to the system count: with no filtered count (another or no source
+  in the background slot, the listener not granted or rebinding, the locked watch's redacted data)
+  there is no envelope; Wear's status bar keeps its own unread dot. The listener asks to be rebound
+  when it drops, so the count comes back by itself.
+  **6.1 / Live Mandelbrot 2.10 (magic-todo 2myt, Alex: "watch showing one notification permanently"):**
+  the count kept a "1" up for good because it counts what is still in the stream, and a message you
+  have looked at but not swiped away stays there. Now the envelope shows only while Wear's own
+  `[UNREAD_NOTIFICATION_COUNT]` (the status-bar dot) is above 0, so it goes away once the tray has been
+  looked at; the number is still the filtered one. The listener also skips MIN-importance and blocked
+  channels and suspended apps (folded away or not in the tray at all, so never clearable by looking).
+  `adb shell dumpsys activity service com.denseface.mandel/.KeepAliveListener` lists what the count is
+  made of (package, channel, category, flags, posted time, title). RANGED_VALUE was
+  tried first for the slot: WFF draws no `[COMPLICATION.SMALL_IMAGE]` for it (black background).
+  The slot's types no longer include SMALL_IMAGE, so the watch's saved SMALL_IMAGE choice stops
+  fitting and the slot falls back to its default (Live Mandelbrot, LONG_TEXT) on install.
+- **Since moved** (5.8 / Live Mandelbrot 2.2, magic-todo bsta, Alex: "how long it's been since I
+  got up like moved around this is to check if I am staying on task it's not about exercise so even
+  just a few steps over a few seconds count"): left of the time, mirroring the unread count, a chair
+  glyph over the time since the last few steps ("8m", "2h 10m"), counting up live. "Moved" is a run of
+  20 steps at walking cadence, no two over 1.5 s apart, about 11 s of walking (`StepWindow` in
+  `mandel/.../Moved.kt`; was 4 steps within 30 s until Live Mandelbrot 2.5, which piano tripped,
+  magic-todo 45gt, then 10 steps with 2 s gaps until 2.13, which piano still tripped, n71v), so a
+  walk to the kitchen resets it and piano, arm fidgets or stray steps don't. A wrist-posture gate
+  (2.11) was tried and dropped as too complex and fragile (typing looks like piano). Logcat tag
+  `DenseMoved` logs each "moved (N-step run)". Since 2.12, time off the wrist or on the charger counts as neither (n71v): the wake-up
+  off-body sensor (`TYPE_LOW_LATENCY_OFFBODY_DETECT`) or a connected charger starts an off spell, steps
+  in it are ignored, the readout shows the still time frozen as plain text, and when the watch is back
+  on the last movement moves forward by the off time, so the count resumes where it stopped
+  (`OffWrist.kt`, unit-tested; logcat "off (...)" / "back on: ..."). Live Mandelbrot's process (kept alive by its notification listener) holds the
+  hardware step counter; each event carries the time of its last step, so the hub's batching while
+  the watch sleeps still dates it right, and every display change flushes the hub so the number is
+  fresh when the wrist comes up. The time goes to the face as the background slot's LONG_TEXT
+  **title**, a `TimeDifferenceComplicationText` (SHORT_DUAL_UNIT, minutes) that the runtime counts up
+  itself, so no 9th slot and no per-minute pushes; Live Mandelbrot only pushes when a movement ends a
+  still spell of over a minute. The last movement is saved, so a restart keeps it. Needs
+  `ACTIVITY_RECOGNITION` (granted by adb, below). Before the first movement is seen, or without the
+  grant, the title is "--" and nothing is drawn. Checked on the emulator (no step counter there, so
+  the saved time was seeded): "8m", "24m", "10h 11m" all fit, docs/screenshots/since-moved-5.8.png.
+  **Fix in Live Mandelbrot 2.3** (magic-todo ef8r, Alex: "it should 2h10m and i am def up walking
+  around"): on the watch the process was frozen (`isFrozen=true`, proc state 5, no CPU-time
+  capability) despite the bound KeepAliveListener, so step events never reached `Moved` and the
+  readout stuck at 09:17 through three 20-step walks. 2.3 adds `KeepRunningService`, a silent
+  foreground service (type health), which puts the process at state 4 with CPU time; starting it
+  from the background relies on the deviceidle allowlist (install steps below). Its notification is
+  not counted as unread. The Mandelbrot engine was frozen the same way, so it benefits too.
+  No colour scale and no tap action yet. A worst case to know: at "10h+" with a 5-digit time
+  ("10:42") the text and the digits come close.
+  **5.9 / Live Mandelbrot 2.4** (magic-todo ec14, Alex: "move the seated time thing to be over by
+  my step complication and if I'm walking then it should show time and number of steps"): the
+  readout swapped places with the unread count, so it sits **right of the time, under the steps
+  arc**, and the envelope is left of the time, centred over the interval timer's ring and ending
+  above it (y 112..162; level with the bottom of the digits it would hit a running timer's ring).
+  The steps arc's own text band was tried first and is too short after the day's count ("+1,24..."
+  on the emulator). **While walking** the chair and seated time give way to this walk's steps
+  ("+1,240") over its length so far ("12m", live). A walk starts with a movement (`StepWindow`),
+  counts from the sample before its first step, and ends after `WALK_GAP_MS` (60 s) without a step
+  (`Walk` in `Moved.kt`, unit-tested); then the seated time counts up from the last step. While
+  walking Live Mandelbrot pushes the count at most every 10 s, and once more 61 s after the last step
+  so the face flips back; the step sensor's batching dropped from 60 s to 10 s (it only fires while
+  stepping). The title carries the walk as `"+" + len(steps) + steps + count-up` (e.g.
+  `+51,240` + "12m"), split on the face with `subText`/`textLength`: WFF drops a newline in a text
+  and keeps padding spaces at the start of a wrapped line (both tried). Seated vs walking is picked
+  by alpha, not a Condition (see `countdown()`). Emulator, with the sample background source sending
+  the same live data: docs/screenshots/since-moved-walk-5.9.png (stress walk left, seated right); the
+  count-up ticked 13m -> 14m with no push.
+  **6.0 / Live Mandelbrot 2.6** (magic-todo qkre, Alex: "open up a graph of steps over time today
+  when I touch it"): tapping the readout opens **Steps today**, half-hour bars with the running
+  total as a line and the day's total on top (docs/screenshots/steps-today-6.0.png, seeded data on
+  the emulator). Live Mandelbrot logs every step-counter sample into 5-minute buckets
+  (`StepLog.kt`, `StepTracker` unit-tested; filesDir/steps/YYYY-MM-DD.txt, 14 days kept). The face's
+  tap box (`tap_moved`) launches the package `com.denseface.mandel`; `StepsActivity` is its only
+  `CATEGORY_INFO` activity, which `getLaunchIntentForPackage` prefers over the LAUNCHER ones, so
+  the package opens the graph while the app drawer still shows Mandelbrot and its settings
+  (checked on the emulator: the tap opened StepsActivity). Limits: it only knows steps seen since
+  2.6 was installed (12/15 13:48 PT on the watch), steps taken while the process was dead land in the bucket where it comes back, and the
+  total is the watch's raw step counter, so it can differ from the Fitbit arc's count.
+  **Live Mandelbrot 2.7** (qkre, Alex: "zoom in or out ... minute resolution at the finest ... zoom
+  way out to see a whole year and moving average whatever the scale"): the log is per minute now
+  (the counter's samples carry their own timestamps, so that is the real resolution; 2.6's 5-minute
+  files are spread evenly over their minutes on load) and kept 10 years (~3 KB a day). The screen
+  opens on today as before; the crown zooms (clockwise in, `ZOOM_PER_DETENT` 1.25 per AXIS_SCROLL
+  unit, tune it if the real crown feels slow), pinch zooms too, drag pans, double-tap returns to
+  today. 20 minutes of 1-minute bars up to 400 days of weekly bars; the bin is the smallest of
+  1m/5m/15m/30m/1h/3h/6h/1d/1w giving at most 60 bars. The header is the visible range and its
+  total; the orange line is a trailing moving average in steps per bar over a window that grows
+  with the zoom (15m, 1h, 2h, 4h, 6h, 1d, 1d, 1w, 4w; its label sits under the axis). Swipe right
+  pans into the past; at the oldest data it closes the screen (`canScrollHorizontally` tells the
+  system's swipe-to-dismiss). 800 days are held in memory (prefix sums, ~9 MB). Logic in
+  `StepSeries.kt` (StepSeriesTest); screenshots docs/screenshots/steps-zoom-year.png and
+  steps-zoom-minute.png (seeded synthetic year on the emulator). No chart library: Vico (the main
+  Compose/Views chart library) zooms by pinch only, has no crown input, and would draw every point
+  instead of re-binning minutes into weeks; Wear's own Compose libraries have no chart. History
+  starts at the 2.6 install (2026-12-15); older Fitbit steps aren't on the watch.
+  **Live Mandelbrot 2.9** (magic-todo ekq3, Alex: "something other than pinch to zoom"): a **−** and
+  a **+** ring either side of the total step one zoom stop at a time (30m, 1h, 3h, 6h, 12h, 1d, 3d, 1w,
+  2w, 1mo, 3mo, 6mo, 1y, 400d; `StepViewport.LEVELS`/`step`, unit-tested), pivoting on now while the
+  window shows the present, else on its middle; a ring dims at its end of the range. Tapping a bar
+  zooms in one stop around it. Quick repeated button taps each count (the second of a pair arrives as
+  a double tap and is treated as a press, not "today"); a chart tap waits out the double-tap timeout,
+  and double-tap on the chart still returns to today. The crown and pinch still work; crown turns
+  that reach the activity rather than the view are forwarded. The total shrinks to fit between the
+  rings (a year's "11,324,827"). docs/screenshots/steps-zoom-buttons.png (emulator, seeded data).
+  **Live Mandelbrot 2.8** (93fr, Alex: "toggles on or off the mandelbrot so I can choose mandelbrot or
+  Julia or just plain black ... set it to plain black for now"): the app's settings screen (app drawer >
+  "Face background", or long-press the face's background slot) has a **Background** list: Julia,
+  Mandelbrot, or **Off (plain black)**. Off hands the face a black image and stops the renderer (no GL
+  frames at all); the unread count, since-moved and walk readouts and the steps graph keep working, since
+  they're the same complication's text fields and the step service. The full-screen "Mandelbrot" viewer
+  still plays Julia while Off. Pref `set` (julia/mandel/off; the old boolean `julia` is read once as the
+  fallback); adb: `am start -n com.denseface.mandel/.SettingsActivity --es set off`. Also since 2.8 the
+  app has no POST_NOTIFICATIONS, so the step service's "Counting time since you last moved" notification
+  is gone from the tray while the service stays a real foreground service (chargedebug's WifiHoldService
+  has done the same since it was written).
+  **Naming / decoupling (93fr, Alex: "feels weird ... the activity tracker is counted as mandelbrot"):**
+  the app is labelled "Dense face extras" since 2.8 (drawer: "Mandelbrot" viewer, "Face background"
+  settings, "Steps today"; the complication is "Background + steps"). The package stays
+  `com.denseface.mandel` and the step tracker stays in it on purpose: WFF caps the face at 8 slots and the
+  background slot's one LONG_TEXT complication carries the image, the unread count and the since-moved/walk
+  text, so a separate step app would cost a slot, add a second process and a second foreground service, and
+  a package rename would reinstall and drop the grants and the step log.
 - **Dates** (native): week of the year over day of the year ("W46" / "D319"; since 4.3 the quarter
   ring instead of "D319", below) right before the
   day and date ("Nov 15" / "Sunday"), so all date info is one group (1.7). Until 3.0 "Nov 15" /
@@ -201,6 +424,23 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   Setting: touch and hold the face until it shrinks into the face picker, then the pencil (Edit) >
   Status colours (or the phone's Pixel Watch app > Watch faces > Dense > Customize): Colour coded (default), Night (dark red to amber, no blue or green; pair it with the Night red theme), Greyscale (5.1, magic-todo r96n: no hue anywhere, the same information as brightness, dim grey = bad, bright = good, mid grey for rain / weekend / extra steps laps; pair it with Soft white, and set the Mandelbrot's Colours to Greyscale too), Off. It is
   its own setting because a WFF ColorOption holds at most 5 colours. docs/screenshots/watch-4.1.png.
+- **Monochrome look** (6.3, magic-todo n05t, Alex: "classier looking by not having the vomit of color
+  like just straight black and white or maybe a little bit of grayscale ... toggle this easily on the
+  watch"): a top-level **Look** setting (`ListConfiguration id="mode"`, first page of Edit) with
+  **Color** (default) and **Monochrome**. One tap (or crown turn) on the first Edit screen flips the
+  whole face to pure OLED black with four neutral grayscale tiers by visual hierarchy (not good/bad
+  status): crisp platinum white (`#DCDCDC`) for time, hands, next event title, in-event time and steps
+  lap 2+; soft white (`#C2C2C2`) for corner values, timer/stopwatch/unread/moved, moon and icons;
+  brushed silver (`#9E9E9E`) for bezel progress arcs and timer ring; cool medium grey (`#868686`) for
+  alarm time, dates (`W53`/`Dec 28`/`Q4`/`Mon`), event time/countdown and bezel extras (`UV`, sunset,
+  high/low, rain); charcoal (`#3A3A3A`) for tracks. Monochrome overrides any Color theme or Status
+  colours choice, hides any Mandelbrot/Julia background image (keeping unread and since-moved), and
+  replaces Fitbit's green shoe drawable with Dense's own monochrome `shoe_glyph`. Switching back to
+  Color restores every previous setting untouched. Also fixes the Color and Status colours option
+  labels on Wear OS 6 (`@string/...` resources instead of raw strings, which Wear OS 6 rendered as
+  "1st option"). Because `MultipleInstancesAllowed` is true, you can also add a second Dense instance
+  in the watch face picker (`+ Add new`) set to Monochrome for swipe-between switching.
+  docs/screenshots/monochrome-6.3.png (normal, stress, ambient, and the Edit Look toggle on DenseW6).
   **Sizes** (same task, "maybe things could be a little bit bigger"): the face is at its width limit.
   The bezel's weather/sky texts at 27 instead of 25 came out "UV…", "10…", "104/…" in the stress
   variant, and the event's second line already ends in "…" for "10:00 – 11:30 AM" at 31, so 4.0 keeps
@@ -237,7 +477,9 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   Design and numbers: docs/mandelbrot.md. **Julia set** (mandel 1.7, magic-todo 00mm, the default):
   instead of the dive, the whole Julia set J(c), slowly turning, with c gliding along just outside the
   Mandelbrot set's edge, where Julia sets are spirals and filaments rather than blobs or dust; every
-  waypoint and the path to it is scored first. Mandelbrot settings > **Set** switches back to the dive.
+  waypoint and the path to it is scored first. Since mandel 1.8 (magic-todo jd8q) it also dives into
+  J(c), whole set down to 2^12 and back, with the view following the set as c morphs (c 2.5× faster
+  at the whole set, slower when zoomed). Mandelbrot settings > **Set** switches back to the dive.
   **Colours** (mandel 1.5, magic-todo r96n): Colour (default)
   or Greyscale (each palette stop's luma), the background half of the face's greyscale mode: the face
   can't recolour a slot's image or tell another app its settings.
@@ -292,14 +534,23 @@ live Mandelbrot comes in through a slot too.
 Stdlib-only Python generator; the XML is generated, don't hand-edit it.
 
 ```bash
-python3 tools/gen_watchface.py           # writes app/src/main/res/raw/watchface.xml
+python3 tools/gen_watchface.py           # writes app/src/main/res/raw/watchface.xml (compact; --pretty to read it)
 ./gradlew assembleRelease                # runs Google's WFF v4 validator (tools/wff-validator.jar) first
 SERIAL=$(~/.claude/skills/connect-watch/connect.sh)
 adb -s $SERIAL install -r app/build/outputs/apk/release/app-release.apk
 adb -s $SERIAL install -r nextevent/build/outputs/apk/release/nextevent-release.apk
+# quick alarm (2.0): notifications for its ring, "display over other apps" so the ring screen can open
+adb -s $SERIAL shell pm grant com.denseface.nextevent android.permission.POST_NOTIFICATIONS
+adb -s $SERIAL shell appops set com.denseface.nextevent SYSTEM_ALERT_WINDOW allow
 adb -s $SERIAL install -r mandel/build/outputs/apk/release/mandel-release.apk
 # keeps the Live Mandelbrot process bound, so the freezer can't stop it between frames:
 adb -s $SERIAL shell cmd notification allow_listener com.denseface.mandel/.KeepAliveListener
+# step counter for the since-moved readout (Live Mandelbrot 2.2+):
+adb -s $SERIAL shell pm grant com.denseface.mandel android.permission.ACTIVITY_RECOGNITION
+# 2.3+: the bound listener no longer stops the freezer (ef8r); a foreground service does, and starting
+# it from the background needs the battery-optimization allowlist. Since 2.8 the app has no
+# POST_NOTIFICATIONS, so that service's notification stays out of the tray (don't grant it):
+adb -s $SERIAL shell dumpsys deviceidle whitelist +com.denseface.mandel
 adb -s $SERIAL shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE \
     --es operation set-watchface --es watchFaceId com.denseface
 ```
@@ -355,6 +606,39 @@ watch stays "unplugged" and Wireless debugging stops coming on at the charger (i
 
 `emu_preview.sh OUT [variant] [generator args]` regenerates the real XML when it exits.
 docs/screenshots/ has the current face and ambient, from the emulator with sample data.
+
+**Bedtime-mode exit** (magic-todo s6z3, 7r0h; Alex: "when I switch from bedtime mode to not bedtime
+mode the watch shows a blank black face for a moment"). Cause, from the watch's log (2026-12-01): on the
+Pixel Watch, Bedtime mode makes Google's `BedtimeModeWatchFaceService` (package `...watchface.rwf`) the
+active face, which destroys Dense; ending it sets the WFF runtime back and the runtime loads Dense from
+scratch (`Preparing WatchFaceDocument`, `WatchFaceRenderer create`, `loading time`). The screen is black
+from the swap to Dense's first frame. The emulator has no bedtime face, which is why it never showed
+there. No watch setting keeps the bedtime face away (`auto_bedtime_mode=2` is the phone sync, which also
+turns a `settings put global bedtime_mode 1` back off after ~6 s), so the face side can only load faster.
+`tools/bedtime_reload_time.sh SERIAL [N]` toggles Bedtime N times on the device and prints each step's
+time after the swap. Medians to the first frame: 5.3 (580 KB XML, 699 PartText) 1.68 s over 9 cycles;
+5.4 1.23 s over 16 (429 KB, 674): the XML is written compact (`--pretty` for a readable copy; the
+indentation was 28 % of the bytes) and the clock is one PartText set (hour by `?:`) instead of a 12/24 h
+Condition with two. Tried and dropped: a 4-copy text halo (1.28 s, no gain within the noise), WFF
+`<Outline>` (doesn't render on the watch either), stopping Live Mandelbrot during Bedtime (no change).
+No halos at all came to ~1.0 s, so ~1 s of black is the runtime's own reload and stays.
+`tools/bedtime_exit_check.sh` (screen recording + filtered log of both exit paths) still runs, but on the
+watch `screenrecord` writes empty files and Bedtime ends itself before its run A records; use the log.
+Next step (magic-todo 2qaj, Alex 2026-12-04: "I want it to be instantly available"): stop the swap itself.
+The log shows WearServices `AndroidXWatchFaceEngine switchTo= ...BedtimeModeWatchFaceService, watchFaceSetReason=
+MODE_SWITCH` at Bedtime ON. `tools/bedtime_noswap_test.sh SERIAL [N]` disables only that component
+(`pm disable-user --user 0`, Google's other faces untouched), runs N Bedtime cycles on the watch and keeps it
+disabled only if Dense stayed the active face through every cycle; `tools/bedtime_noswap_test.sh SERIAL undo`
+puts stock behaviour back.
+Result (magic-todo kt2c, 2026-12-04): disabling just the component is refused on the watch (`SecurityException:
+Shell cannot change component state`), so the script now disables the whole `...watchface.rwf` package (Google's
+Pixel faces, including Analog Arc (docs/previous-face.md), Modular, Chronograph, Arts & Culture, leave the picker; Dense and the WFF runtime are other
+packages). PASS over 4 cycles: no `switchTo` at Bedtime ON, Dense (WFF runtime) active during and 3 s after every
+cycle, no `Preparing WatchFaceDocument` at any exit, so the face is on screen the moment Bedtime ends.
+Bedtime itself still works: DND on (`zen_mode=1`), BedtimeModeController runs as before, display brightness
+0.0019 (minimum) while it is on. Waking the screen during Bedtime now shows Dense, dimmed, instead of
+Google's bedtime face. The package stays disabled across reboots; an OTA could re-enable it (then the black gap
+returns; rerun the test). Undo: `tools/bedtime_noswap_test.sh SERIAL undo`.
 
 ## Previewing on the emulator
 

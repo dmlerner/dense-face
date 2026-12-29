@@ -1,4 +1,4 @@
-# Mandelbrot / Julia background (live since Dense 3.1, magic-todo hfdm; Julia by default since mandel 1.7, 00mm)
+# Mandelbrot / Julia background (live since Dense 3.1, magic-todo hfdm; Julia by default since mandel 1.7, 00mm; Julia dives since 1.8, jd8q)
 
 Alex (3.1): "I want the mandelbrot to be continually computing, not just the few frames we get
 currently. I should be able to just keep staring at it and have it keep being dynamic
@@ -22,9 +22,9 @@ WFF can't pass face settings to a data source. The same settings drive the full-
 
 | Setting | Options | Default |
 |---|---|---|
-| **Set** (mandel 1.7) | Julia (morphing), Mandelbrot (dive) | Julia |
+| **Set** (mandel 1.7) | Julia (morph + dive), Mandelbrot (dive) | Julia |
 | **Rate** | Smooth (10 fps), Every second, Every minute, Still (one fresh frame per wake) | Smooth |
-| **Speed** (Mandelbrot: seconds per 2× of zoom; Julia: c moves 0.008/s ÷ this) | 1 s, 2 s, 5 s, 20 s, 1 min, 10 min | 2 s |
+| **Speed** (seconds per 2× of zoom, both sets; Julia: c also moves 0.02/s ÷ this, slower when zoomed) | 1 s, 2 s, 5 s, 20 s, 1 min, 10 min | 2 s |
 
 Off: long-press the face > Edit > the "Live Mandelbrot" slot > Empty.
 
@@ -32,6 +32,8 @@ Off: long-press the face > Edit > the "Live Mandelbrot" slot > Empty.
 
 Alex: "let's switch the mandelbrot for a Julia set but think about how to make sure that's
 interesting looking … dynamically pick the [c]".
+
+(Framing and c speed superseded by mandel 1.8, "Julia dive" below; the c planner still holds.)
 
 **What it does.** Since mandel 1.7 the background is the Julia set J(c) by default: the whole set,
 centred on 0, fitted to the disc, turning 360° per 200 s, while c glides slowly so the set morphs
@@ -77,10 +79,86 @@ the engine rebuilds the renderer when Set changes.
 at 10 fps: 974 waypoints, 0 fallbacks, 0% of frames below 0.20, c ranged over
 [−0.64, 0.48] × [−0.67, 0.94], width 2.95–3.2. Both shaders compile with the NDK's glslc (as ES 3.1).
 
-**Measured on the watch:** not yet; the watch was off adb at build time. Pebble `DENSE-eumlow` installs it
-and fills this in (face rendered/s, GPU ms, N_max, plan ms; viewer fps; screenshots).
+**Measured on the watch** (2026-11-29, DENSE-eumlow, mandel 1.7 release, on the charger, Dense face active).
+No `render failed`, no `shader:` errors; log shows `GL 480x480 Adreno (TM) 702`.
+
+| | |
+|---|---|
+| Face frames | 10.0 rendered/s typical (one 6.7/s dip with held=46 as the screen woke) |
+| GPU per frame (face, 480 px) | 29-40 ms (15 ms once at nMax 768) |
+| N_max (face) | 384, rising to 480-768 |
+| Waypoint plan | 11-117 ms per `julia waypoint` (typically 15-60 ms), one every ~3-5 s |
+| Julia near-fraction | 27-33% |
+| Viewer | 30.3 rendered/s, gpuMs 17-19, nMax 204 |
+
+Screenshot: docs/screenshots/julia-viewer-1.7.png (a colourful Julia set filling the disc). The face itself
+could not be screenshotted: on the charger the watch shows the charging screen over it and tap/BACK do not
+dismiss it. The face log (`rendered/s=10`, fetched/s=10) confirms the face takes the frames.
 
 **Logs** (`LiveMandel`): `julia waypoint <c> in <ms>` per plan; stats lines show `julia c=… width=… near=…%`.
+
+## Julia dive (mandel 1.8, magic-todo jd8q, 2026-11-29)
+
+Alex: "Our Julia set fractal is moving slower and I'm not sure if it's maybe boring like just always the
+same part of it as compared to the mandelbrot … look into performance … libraries … think about if you
+should be changing some detail of exactly what it is [calculating]".
+
+**Diagnosis.** It wasn't performance. On the watch 1.7 drew the face at the same 10 frames/s cap as the
+Mandelbrot (GPU 29-40 ms of a 75 ms budget) and the viewer at 30 fps. It *looked* slower and samey because of
+what it showed: always the whole set J(c), centred, with only c gliding at 0.004/s (smoothstep-eased, so
+it sat nearly still at each waypoint), while the Mandelbrot dive zooms 2× every 2 s. The whole set is also the
+dullest framing: a small figure in a disc that is mostly dim exterior. Zooms of 4× to 4000× into the same
+J(c) are full-disc spirals and dendrites in far more colours (prototype: `docs/screenshots/julia-follow.png`).
+
+**Libraries / performance.** Nothing to add. It already runs as a GLSL fragment shader on the watch's
+Adreno 702, which is the fastest thing on the device; a library (RenderScript is deprecated; Vulkan compute
+or a CPU SIMD lib) wouldn't raise throughput, and the bottleneck on the face is the 10 fps cap and the
+bitmap readback, not the maths.
+
+**What changed (what it computes, not just how).**
+- **The view dives into J(c)** like the Mandelbrot autopilot: `Autopilot(julia = true)` with the same
+  probe, aim, pan, give-up and zoom-out logic (`Probe.scan(..., jc)` scans a Julia view: z₀ = pixel,
+  derivative dz/dz₀). Home is the whole set (width 3.2, centre 0); dives go to a random 2^4..2^12 and back
+  out 3..z octaves, all the way out one time in three. `julia.frag` takes a view centre (`uCtr`).
+- **Depth cap 2^12** (`Autopilot.JULIA_MAX_Z`): float32 still has ~10 ulps per pixel there on a 480 px disc
+  (prototype renders at 2^14 in float32 matched double). Deeper would need perturbation, and Julia sets are
+  self-similar enough that 2^12 already shows every kind of structure; the morphing c supplies the novelty.
+- **c moves 2.5× faster** with the whole set in view: 0.02/s ÷ Speed (0.01/s at the default 2 s), and
+  slows by 2^(−z/2) as the view deepens (`JuliaDive.rate`): a dc that gently morphs the whole set throws a
+  2^12 view somewhere else entirely (`julia-follow.png`, measured on the prototype).
+- **The view follows the set** (`JuliaProbe.follow`): as c moves, the centre and the aim move by dz₀/dc,
+  the motion of the point that keeps z_n fixed (−(∂z_n/∂c)/(∂z_n/∂z₀), n = when the orbit leaves |z| = 4).
+  So a zoomed view morphs in place instead of sliding off into empty exterior. The estimate blows up at
+  the critical point's preimages (spiral centres, which the autopilot likes to aim at), so it takes the
+  middle of five estimates (centre and ±0.08 view widths) by size, fades in from z = 1 to 3, and moves the
+  view at most 0.5 view widths/s; past that the probe re-aims. Without the median/cap the soak showed
+  jumps of 5 widths/s.
+- The waypoint planner (`JuliaPilot.plan`, c stays just outside M and scores as interesting) is unchanged.
+  The 1.7 framing (fit width, own rotation) is gone; the autopilot frames and turns the view.
+
+**Tests.** `JuliaTest.diveSoak`, 2 h at 10 fps, probing every 0.5 s like the engine: 366 dives (one per ~20 s),
+100 to 2^10 or deeper, mean z 5.1, 0.7% of zoomed probes thin (< 5% boundary or > 50% black), worst such
+stretch 3.0 s (limit 4.5 s, as the Mandelbrot soak), c travelled 16.7 units, z in [home, 12]. The c-only soak
+and the Mandelbrot soak pass unchanged. Both shaders compile (`glslc --target-env=opengl`, as ES 3.1).
+`JULIA_TRACE=<file>` makes the dive soak write one line per second; `tools/mandelbrot/julia_trace_strip.py`
+renders a contact sheet from it: `docs/screenshots/julia-dive-1.8.png` (every 5 s for 4 min) and
+`julia-dive-1.8-seconds.png` (every second for 32 s).
+
+**On the watch** (45 mm Pixel Watch 5, on the charger, 2026-11-29, magic-todo rsza). The 5 s stats line
+reads `julia c=… z=… IN|OUT boundary=…% interior=…%`.
+- **Face**, `face_measure.sh <serial> 0 90` then `… 0 300`: 75 stats windows (6.5 min). Every window after
+  the first held 9.78-10.27 frames/s (the first, at service start, was 6.1 while the governor settled).
+  GPU 26-69 ms per frame, typically 30-48 ms, against the 75 ms budget. **The face never dropped to 300 px**:
+  it rendered at the native 480 px throughout, apart from one 4 s step to 420 px at z 0.84 (a whole-set
+  view, not a deep one). N_max mostly sat at the 768 ceiling, 480-614 in busier views. Depth reached
+  z 11.7 (~3300×); the 7 windows at z ≥ 8 all ran at 480 px, 10/s, 34-46 ms. Boundary 11-89%, interior
+  0% except one 22% window. No TransactionTooLarge or binder failures.
+- **Viewer**, `viewer_measure.sh <serial> 0 75`: 30.3 fps at scale 1.00 (native 480 px), GPU 23-27 ms,
+  N_max at the 128 floor, z 5.8-8.3. Screenshots: `docs/screenshots/julia-dive-1.8-watch-viewer.png`
+  (full-disc dendrite and spirals) and `julia-dive-1.8-watch-viewer-deep.png` (deeper, spirals); both
+  sharp, no float32 blockiness.
+- So the deep-view worry didn't come true: deep Julia views cost the same GPU as shallow ones here, and the
+  face governor stays at full resolution.
 
 ## How
 
@@ -153,6 +231,7 @@ separate app that feeds the face through a complication slot:
 
 - Frames are pipelined: render frame k+1 while the face fetches frame k (a fetch round trip is about
   250 ms, but they overlap). Backpressure: no new frame until the last one was fetched, or 400 ms.
+  Since mandel 1.9 each fetch takes the oldest unshown frame, at most 4 ahead (below: Smoothness).
 - It runs only while a slot is active and the display is `STATE_ON`. A `DisplayListener` sees DOZE
   when the watch goes ambient; the engine then stops the ticker and frees EGL. On wake it resumes
   the same dive.
@@ -192,6 +271,72 @@ separate app that feeds the face through a complication slot:
   about 10 min a day of apps in front at +4 %/h is ~0.03 %/h. Telling that the face is covered
   needs usage-stats access granted over adb.
 - Logs every 5 s, tag `LiveMandel`: rendered/s, fetched/s, GPU ms, N_max, z, phase, interior %.
+  Since 1.9 also `lateMax` (ms the latest tick ran after its slot, holds included) and the fetch side:
+  `pacing=fifo|latest gap p50/p90/max=` (ms between fetches) `dup=` (fetches that showed the last frame
+  again) `skip=` (frames never shown) `ageMs=` (render to fetch) `depth=` (most frames queued). After each
+  wake: `wake: first frame rendered N ms after start, fetched M ms after start`.
+
+### Smoothness (mandel 1.9, magic-todo 182w, 2026-11-29)
+
+Alex asked (chat wk8q) whether the Julia set is computed live or precomputed for smoothness, and to fix its
+stutter. It is live: a GLSL shader on the GPU at 10 frames/s on the face (30 in the viewer), nothing in
+ambient. 1.8's numbers were within budget (GPU 26-69 ms of 75), so the stutter wasn't throughput. Reading
+the code found three other causes, fixed in 1.9 without precomputing anything:
+
+- **Held and skipped frames (the main one).** Each fetch took the *newest* frame. A fetch lands ~250 ms
+  after the request it answers, and a frame finishes 26-69 ms into its 100 ms slot, so fetch times straddle
+  frame completions: any jitter in the fetch latency makes one fetch show the same frame again (a 200 ms
+  hold) and the next skip one (a double step). A simulation of the pipeline (`PacingTest`, 10 min at 10/s)
+  gives 0 such fetches with no jitter, 2% with ±20 ms and 26% with ±50 ms. **Fix:** `FrameQueue` hands
+  frames out in render order, one new frame per fetch, at most `FrameQueue.MAX` = 4 ahead (the engine holds
+  its tick when 4 are waiting; ~3 are in flight at steady state). Simulated: 0 held or skipped at every
+  jitter, same frame rate. This is the "buffer a few frames ahead" idea, but every frame is still rendered
+  live one tick at a time from the running dive, ~0.3 s before it is shown; nothing is replayed (Alex's 3.1
+  rule), and the queue empties on every stop.
+- **Velocity steps in the dive.** The autopilot changes speed in one frame: the zoom flips from +0.5 to −1
+  or −2 octaves/s at the end of a dive and back at the bottom, the pan turns when the aim changes, pan and
+  zoom-out speeds jump 4× when a probe sees a mostly black view, and the Julia follow nudges the centre.
+  **Fix:** `CameraSmoother`, a critically damped follower (smooth time 0.3 s, pan in view widths so it is
+  exact at 2^40), renders a smoothed copy of the pilot's camera; the pilot and its soak tests are
+  unchanged, and probes still look at the pilot's view. Soak (`PacingTest`): the biggest per-frame
+  zoom-velocity step falls from 2.5 to 0.6 octaves/s (Mandelbrot, 1 h) and 1.5 to 0.36 (Julia, 20 min); the
+  smoothed view trails by at most 0.5 octave and 0.29 view widths. z is clamped to the pilot's limits.
+- **Wake restart.** Every DOZE freed EGL, so each wake paid for eglInitialize and the shader compile, and a
+  fresh governor started at 480 px / N_max 384 and spent 2-4 s over budget (1.6 table: 74-82 ms, 8.7-9.5/s).
+  **Fix:** the face keeps its GL context through ambient (no CPU or GPU use while idle; `stop` still stops
+  the ticker) and frees it after 10 min off (`KEEP_GL_MS`). The viewer still frees it as before.
+
+All three are on by default and can be switched back to 1.8 behaviour over adb, so before/after is one
+build: `am start -n com.denseface.mandel/.SettingsActivity --es pacing latest --ez smoothcam false --ez
+keepgl false` (the activity applies them and closes; `--es pacing fifo --ez smoothcam true --ez keepgl
+true` restores). `tools/mandelbrot/pacing_measure.sh <serial> [seconds] [wakes]` runs both modes on the
+watch (screen on N s plus sleep/wake cycles) and prints dup/skip, fetch gaps, fps, GPU and wake times.
+
+**On the watch** (45 mm Pixel Watch 5, on the charger, 2026-11-30, magic-todo b0p1;
+`pacing_measure.sh <serial> 120 3`, Julia background, one install of 1.9, 1.8 mode first):
+
+| | 1.8 mode (latest, raw camera, EGL freed) | 1.9 (fifo, smoothed camera, EGL kept) |
+|---|---|---|
+| 5 s windows | 28 | 27 |
+| dup / skip | 22 / 21 of ~1388 fetches (**3.1%**) | 0 / 2 of ~1349 (**0.1%**) |
+| fetched/s | 8.35-10.16 | 9.88-10.16 |
+| gpuMs, median (range) | 42 (31-53) | 37 (31-50) |
+| fetch gap p90, median window | 144 ms | 123 ms |
+| worst screen-on gap | 1530 ms (one window: held=74, lateMax=401, 7 dup + 7 skip), next 457 | 219 ms |
+| wake: first frame rendered / fetched | 144/329, 74/340, 80/265 ms | 87/325, 48/250, 69/291 ms |
+
+(The 13-18 s "gap max" values in both logs are the 12 s screen-off periods between wakes, not stutter.)
+
+- **Repeats and skips were real on the watch** in the old hand-off: 3.1% of frames, i.e. a 200 ms
+  freeze then a double step about every 6 s. FIFO takes that to 0.1% (the 2 skips sit next to wakes) at
+  the same ~10 frames/s, so it didn't cost frame rate. Queue depth sat at 1 in 25 of 27 windows (3 and 4
+  once each, around wakes), so `FrameQueue.MAX = 4` is enough and wasn't raised.
+- **Wake** was already fast on this watch in 1.8 mode (first frame 74-144 ms, no over-budget windows
+  after wake), so keeping EGL saves only ~30-60 ms there. The 2-4 s over-budget wake in the 1.6 table
+  didn't show up with 12 s sleeps.
+- So the visible changes are the FIFO hand-off (no more freeze-then-jump) and the smoothed camera
+  (no sudden zoom/pan speed changes, which this log can't count).
+Raw logs: `/tmp/pacing-b0p1-run1` (not kept).
 
 ### Full-screen viewer (`ViewerActivity`, mandel 1.2, magic-todo 65zg)
 

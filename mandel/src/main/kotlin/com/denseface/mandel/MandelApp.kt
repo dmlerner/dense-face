@@ -13,5 +13,7 @@ class MandelApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Engine.ensureStarted(this)
+        Moved.start(this)  // time since Alex last moved, for the face (bsta)
+        KeepRunningService.start(this)  // or the freezer parks us and steps are missed (ef8r)
     }
 }

@@ -6,7 +6,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.ln
-import kotlin.math.log2
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -16,8 +16,6 @@ class JuliaScore(
     val interiorFrac: Double,
     /** Fraction of cells that escaped within one cell of the set: how much of the view is filament. */
     val nearFrac: Double,
-    /** Radius (complex units) of the farthest near-or-interior cell inside the disc, for framing. */
-    val fitRadius: Double,
 )
 
 /**
@@ -41,7 +39,6 @@ object JuliaProbe {
         val pitch = WIDTH / GRID
         var interior = 0
         var near = 0
-        var fit = 0.0
         for (j in 0 until GRID) for (i in 0 until GRID) {
             val x0 = ((i + 0.5) / GRID - 0.5) * WIDTH
             val y0 = ((j + 0.5) / GRID - 0.5) * WIDTH
@@ -58,16 +55,38 @@ object JuliaProbe {
                 n++
                 a = x * x + y * y
             }
-            val r0 = hypot(x0, y0)
-            var onSet = false
             if (a > BAIL2) {
                 val r = sqrt(a)
-                if (r * ln(r) / hypot(dx, dy) < pitch) { near++; onSet = true }
-            } else { interior++; onSet = true }
-            if (onSet && r0 <= WIDTH / 2) fit = maxOf(fit, r0 + pitch)
+                if (r * ln(r) / hypot(dx, dy) < pitch) near++
+            } else interior++
         }
         val cells = (GRID * GRID).toDouble()
-        return JuliaScore(interior / cells, near / cells, fit)
+        return JuliaScore(interior / cells, near / cells)
+    }
+
+    /**
+     * How the point [zr] + i[zi] of the picture moves as c changes (magic-todo jd8q): dz0/dc that keeps z_n
+     * fixed, n = the step its orbit leaves |z| = 4 (or [nMax]): -(dz_n/dc) / (dz_n/dz0). Shifting the view by
+     * this times dc keeps a zoomed view on the same piece of J(c), so it morphs in place instead of sliding off.
+     */
+    fun follow(cr: Double, ci: Double, zr: Double, zi: Double, nMax: Int = 1000): DoubleArray {
+        var x = zr; var y = zi
+        var dr = 0.0; var di = 0.0   // dz/dc
+        var er = 1.0; var ei = 0.0   // dz/dz0
+        for (n in 0 until nMax) {
+            val ndr = 2 * (x * dr - y * di) + 1
+            di = 2 * (x * di + y * dr); dr = ndr
+            val ner = 2 * (x * er - y * ei)
+            ei = 2 * (x * ei + y * er); er = ner
+            val nx = x * x - y * y + cr
+            y = 2 * x * y + ci
+            x = nx
+            if (x * x + y * y > 16.0) break
+        }
+        val m = er * er + ei * ei
+        if (!(m > 0) || m.isInfinite()) return doubleArrayOf(0.0, 0.0)
+        // -(d / e)
+        return doubleArrayOf(-(dr * er + di * ei) / m, -(di * er - dr * ei) / m)
     }
 
     /** Distance estimate from c to the Mandelbrot set; 0 if c didn't escape within [nMax] (treated as inside). */
@@ -96,10 +115,9 @@ object JuliaProbe {
 }
 
 /**
- * Endless Julia morph (magic-todo 00mm). The view is the whole set J(c), centred on 0 (every Julia set is
- * symmetric about it), fitted to the disc and slowly turning; c glides between waypoints that walk along
- * the outside of the Mandelbrot set's boundary. Each waypoint, and points along the glide to it, must
- * score as interesting ([JuliaProbe]), so the face never sits on a blob or dust.
+ * Endless Julia morph (magic-todo 00mm): c glides between waypoints that walk along the outside of the
+ * Mandelbrot set's boundary. Each waypoint, and points along the glide to it, must score as interesting
+ * ([JuliaProbe]), so the face never sits on a blob or dust. The view is [JuliaDive]'s (since mandel 1.8).
  *
  * Threads: [step], [needsPlan], [offerPlan], [onScan] on one thread (the GL thread); [plan] is pure and
  * may run elsewhere (the probe thread) with its own Random.
@@ -108,10 +126,7 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
     private val rnd = Random(seed)
     var cx: Double; private set
     var cy: Double; private set
-    var angle = 0.0; private set
     var t = 0.0; private set
-    /** View width in complex units (the disc's diameter). */
-    var width = JuliaProbe.WIDTH; private set
     /** Waypoints reached so far. */
     var waypoints = 0; private set
     var onWaypoint: ((Double, Double) -> Unit)? = null
@@ -123,7 +138,6 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
     private var next: DoubleArray? = null          // planned waypoint after this glide
     private var planning = false
     private var heading = Double.NaN
-    private var targetWidth = JuliaProbe.WIDTH
 
     init {
         val k = SEEDS[rnd.nextInt(SEEDS.size)]
@@ -132,11 +146,11 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
         ax = cx; ay = cy; bx = cx; by = cy
     }
 
-    /** c speed in complex units per second: 0.004/s at the default 2 s setting (a 0.04 hop takes ~10 s). */
-    val speed get() = 0.008 / secPerOctave
-
-    /** Zoom, in the same units as [Autopilot.z], so the renderer frames it the same way. */
-    val z get() = log2(3.0 / width)
+    /**
+     * c speed in complex units per second with the whole set in view: 0.01/s at the default 2 s setting
+     * (a 0.04 hop takes ~4 s). mandel 1.7 had 0.004/s, which read as nearly still (jd8q).
+     */
+    val speed get() = BASE_SPEED / secPerOctave
 
     /** True when the next waypoint should be planned (call [plan] with [cx],[cy],[heading] and [offerPlan] the result). */
     fun needsPlan() = next == null && !planning
@@ -148,15 +162,9 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
         next = p ?: fallback()
     }
 
-    /** Framing: ease the width toward the set's extent. */
-    fun onScan(r: JuliaScore) {
-        targetWidth = (2 * r.fitRadius / 0.92).coerceIn(MIN_WIDTH, JuliaProbe.WIDTH)
-    }
-
-    fun step(dt: Double) {
+    /** Advance [dt] seconds with c moving at [rate] times [speed] ([JuliaDive] slows it in deep views). */
+    fun step(dt: Double, rate: Double = 1.0) {
         t += dt
-        angle += 2 * PI * dt / 200.0
-        width += (targetWidth - width) * minOf(1.0, dt / 3.0)
         if (s >= 1.0) {
             val n = next ?: return   // hold here until the planner answers
             next = null
@@ -167,7 +175,7 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
             dur = maxOf(2.0, hypot(bx - ax, by - ay) / speed)
             s = 0.0
         }
-        s = minOf(1.0, s + dt / dur)
+        s = minOf(1.0, s + dt * rate / dur)
         // smoothstep: linger on each waypoint, move fastest between them
         val e = s * s * (3 - 2 * s)
         cx = ax + (bx - ax) * e
@@ -181,7 +189,7 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
     }
 
     companion object {
-        const val MIN_WIDTH = 1.6
+        const val BASE_SPEED = 0.02
         /** Known-good starting points (all score >= GOOD); conjugates are used too. */
         val SEEDS = arrayOf(
             doubleArrayOf(-0.8, 0.156), doubleArrayOf(0.285, 0.01), doubleArrayOf(-0.4, 0.6),
@@ -220,5 +228,64 @@ class JuliaPilot(seed: Long, var secPerOctave: Double = 2.0) {
             }
             return best
         }
+    }
+}
+
+/**
+ * Julia background since mandel 1.8 (magic-todo jd8q): c morphs ([JuliaPilot]) while the view dives into
+ * J(c) like the Mandelbrot autopilot ([Autopilot] with julia = true): from the whole set down to 2^12 and back
+ * out, a different place each dive. mandel 1.7 only ever showed the whole set, which is small and mostly dim
+ * on a round face. Two things make the two motions work together:
+ * - c slows as the view deepens, by 2^(-z/2): a dc that is a gentle morph of the whole set throws a 2^12
+ *   view to a different place entirely.
+ * - the view follows the set ([JuliaProbe.follow]): as c moves, the centre and aim move with the piece of
+ *   J(c) they were on, so a zoomed view morphs in place instead of drifting into empty space.
+ * Not thread safe; [step] and [onProbe] on one thread, as for [Autopilot].
+ */
+class JuliaDive(seed: Long, secPerOctave: Double = 2.0) {
+    val pilot = JuliaPilot(seed, secPerOctave)
+    val view = Autopilot(seed xor 0x9E3779B9L, secPerOctave, julia = true)
+
+    var secPerOctave = secPerOctave
+        set(v) { field = v; pilot.secPerOctave = v; view.secPerOctave = v }
+
+    val c get() = doubleArrayOf(pilot.cx, pilot.cy)
+
+    /** c's speed factor at the current depth. */
+    fun rate() = 2.0.pow(-maxOf(0.0, view.z) / 2)
+
+    fun onProbe(r: ProbeResult) = view.onProbe(r)
+
+    fun step(dt: Double) {
+        val cr = pilot.cx; val ci = pilot.cy
+        pilot.step(dt, rate())
+        val dcr = pilot.cx - cr; val dci = pilot.cy - ci
+        // whole-set views stay centred on 0; following fades in from z = 1 to 3
+        val k = ((view.z - 1.0) / 2.0).coerceIn(0.0, 1.0)
+        if (k > 0 && (dcr != 0.0 || dci != 0.0)) {
+            val w = view.width
+            val lim = FOLLOW_MAX * w * dt
+            fun mv(zr: Double, zi: Double): DoubleArray {
+                // The estimate blows up near the critical point's preimages (spiral centres, just what the
+                // autopilot aims at), so take the middle of five nearby estimates by size.
+                val f = FOLLOW_PTS.map { (u, v) -> JuliaProbe.follow(cr, ci, zr + u * w, zi + v * w) }
+                    .sortedBy { hypot(it[0], it[1]) }[2]
+                var mx = (f[0] * dcr - f[1] * dci) * k
+                var my = (f[0] * dci + f[1] * dcr) * k
+                val m = hypot(mx, my)
+                if (m > lim) { mx *= lim / m; my *= lim / m }
+                return doubleArrayOf(mx, my)
+            }
+            val a = mv(view.cx, view.cy)
+            val b = view.aim?.let { mv(it[0], it[1]) } ?: a
+            view.shift(a[0], a[1], b[0], b[1])
+        }
+        view.step(dt)
+    }
+
+    companion object {
+        /** Follow moves the view at most this many view widths per second; beyond it the probe re-aims. */
+        const val FOLLOW_MAX = 0.5
+        private val FOLLOW_PTS = listOf(0.0 to 0.0, 0.08 to 0.0, -0.08 to 0.0, 0.0 to 0.08, 0.0 to -0.08)
     }
 }

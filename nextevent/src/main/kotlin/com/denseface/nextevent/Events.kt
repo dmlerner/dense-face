@@ -35,17 +35,36 @@ fun pickNext(events: List<Event>, nowMs: Long): Event? {
 /** True for a timed event that has started and not ended: the face then shows the time left in it. */
 fun inProgress(e: Event, nowMs: Long): Boolean = !e.allDay && e.begin <= nowMs && e.end > nowMs
 
-/** Whole minutes left in an event you're in (0 otherwise), at most a year. */
-fun minutesLeft(e: Event, nowMs: Long): Float =
-    if (!inProgress(e, nowMs)) 0f else ((e.end - nowMs) / 60_000L).coerceAtMost(525_600L).toFloat()
+/** A year of minutes: the countdown's max, which marks the value for the face (gen_watchface.py COUNTDOWN_MAX). */
+const val COUNTDOWN_MAX = 525_600f
 
-/** Whole minutes until the event starts, 0 once started or for all-day events, at most a year. */
-fun minutesUntil(e: Event, nowMs: Long): Float =
-    if (e.allDay || e.begin <= nowMs) 0f else ((e.begin - nowMs) / 60_000L).coerceAtMost(525_600L).toFloat()
+/**
+ * The one RANGED_VALUE shape for a timed event (5.2): value = minutes until it begins as an exact
+ * fraction (negative once it has begun), min = minus its length in minutes, max COUNTDOWN_MAX. The
+ * face reads v >= 1 as "in <floor v>" and v < 0 as "<floor(v - min)> left", so it flips from countdown
+ * to time left by itself at the start, with no update. Not whole minutes: truncating toward zero put
+ * "0" on both sides of the start, so the face could not tell "begins in 30 s" from "began 30 s ago".
+ * All-day events: 0 and min 0 (the face shows nothing). The same clamp is the static fallback, which
+ * must lie within [min, max].
+ */
+fun countdownMin(e: Event): Float =
+    if (e.allDay) 0f else -((e.end - e.begin) / 60_000f).coerceIn(0f, COUNTDOWN_MAX)
+
+fun countdownValue(e: Event, nowMs: Long): Float =
+    if (e.allDay) 0f else ((e.begin - nowMs) / 60_000f).coerceIn(countdownMin(e), COUNTDOWN_MAX)
+
+/**
+ * The next moment the shown event can change without a calendar edit: the earliest start or end of a
+ * timed event after [nowMs] (a start can swap which event pickNext shows, an end hides one). A second
+ * past the boundary so the clock has crossed it; null when nothing is ahead.
+ */
+fun nextBoundary(events: List<Event>, nowMs: Long): Long? =
+    events.filter { !it.allDay }.flatMap { listOf(it.begin, it.end) }.filter { it > nowMs }.minOrNull()?.plus(1_000L)
 
 /**
  * When the event is, short enough for one line on the face:
- * today "2:30 – 3:30 PM" (or "now – 3:30 PM" once started), tomorrow "2:30 PM" if that time has
+ * today "2:30 – 3:30 PM" (also once it has started: magic-todo hts5, Alex: "the start time should still
+ * show instead of just saying now"; the face colours the line while you're in it), tomorrow "2:30 PM" if that time has
  * passed today, else "Tmrw 2:30 PM",
  * within a week "Wed 2:30 PM", later "Nov 24 2:30 PM"; all-day events "Tomorrow, all day" etc.
  */
@@ -77,7 +96,6 @@ fun whenLabel(e: Event, nowMs: Long, zone: ZoneId, is24h: Boolean, locale: Local
     if (day <= today) {
         val endsToday = Instant.ofEpochMilli(e.end).atZone(zone).toLocalDate() == today
         val endText = if (endsToday) t(end) else "${dayName(Instant.ofEpochMilli(e.end).atZone(zone).toLocalDate())} ${t(end)}"
-        if (e.begin <= nowMs) return "now – $endText"
         // "2:30 – 3:30 PM" when both are in the same half of the day, else "11:30 AM – 12:30 PM".
         val sameHalf = is24h || (start.hour < 12) == (end.hour < 12)
         return if (sameHalf && endsToday) "${t(start, amPm = false)} – ${t(end)}" else "${t(start)} – $endText"

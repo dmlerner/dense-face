@@ -2,6 +2,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.type.watch" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- One-shot alarms at an event's start/end so the face updates on time (NextEventService.scheduleWake). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Quick one-off alarm (2.0, DENSE-qndvnv): re-register after reboot, ring in a foreground
+         service (systemExempted: the alarm-app type, allowed with USE_EXACT_ALARM) that vibrates
+         and shows RingActivity through a full-screen notification. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Lets RingService open the ring screen from the background (granted over adb; see RingService.openRingScreen). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Tapping the complication opens Google Calendar; without this it's invisible to us (API 30+). -->
     <queries>
         <package android:name="com.google.android.calendar" />
@@ -37,6 +51,12 @@
             <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
                 android:value="com.denseface" />
         </service>
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <!-- Watches the calendar content providers so edited event times update within seconds (9j3b). -->
+        <service
+            android:name=".CalendarWatchJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Dense 5.1: the next alarm, with minutes until it rings for the face's colour. -->
         <service
             android:name=".NextAlarmService"
@@ -55,10 +75,45 @@
             <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
                 android:value="com.denseface" />
         </service>
+        <!-- Quick one-off alarm (2.0, DENSE-qndvnv). Opened by the face's alarm slot. -->
+        <activity
+            android:name=".QuickAlarmActivity"
+            android:exported="false"
+            android:label="Alarm"
+            android:taskAffinity=".quickalarm"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- Direct-boot aware from here on: a reboot before the first unlock must still ring. -->
+        <activity
+            android:name=".RingActivity"
+            android:exported="false"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <service
+            android:name=".RingService"
+            android:exported="false"
+            android:directBootAware="true"
+            android:foregroundServiceType="systemExempted" />
+        <receiver android:name=".QuickAlarm$Fire" android:exported="false" android:directBootAware="true" />
+        <receiver android:name=".QuickAlarm$Reschedule" android:exported="true" android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- NEXT_ALARM_CLOCK_CHANGED is exempt from the implicit-broadcast limits. -->
         <receiver android:name=".NextAlarmService$Changed" android:exported="true">
             <intent-filter>
                 <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <!-- 321j: the shown time and weekday also change with the clock or zone (both exempt too). -->
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

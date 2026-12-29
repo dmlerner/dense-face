@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Earplug, tilted: three flanges, a stem and a knob (the Etymotic filters and custom flat plugs). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="45">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M24,-3C19,-3 16.5,1 16,7H32C31.5,1 29,-3 24,-3z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M17,10.5C14,12.5 12,16 12,20H36C36,16 34,12.5 31,10.5z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M15,23.5C11.5,26 9,29 9,33H39C39,29 36.5,26 33,23.5z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M20.5,6H27.5V44H20.5z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M24,39a6.5,6.5 0,1 1,0 13a6.5,6.5 0,1 1,0 -13z" />
+    </group>
+</vector>

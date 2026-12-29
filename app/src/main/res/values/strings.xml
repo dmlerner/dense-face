@@ -1,8 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dense</string>
+    <string name="mode">Look</string>
+    <string name="mode_color">Color</string>
+    <string name="mode_mono">Monochrome</string>
     <string name="theme">Color</string>
     <string name="status">Status colours</string>
+    <string name="theme_soft">Soft white</string>
+    <string name="theme_warm">Warm white</string>
+    <string name="theme_ice">Ice</string>
+    <string name="theme_mint">Mint</string>
+    <string name="theme_amber">Amber</string>
+    <string name="theme_rose">Rose</string>
+    <string name="theme_lilac">Lilac</string>
+    <string name="theme_red">Night red</string>
+    <string name="status_on">Colour coded</string>
+    <string name="status_night">Night</string>
+    <string name="status_grey">Greyscale</string>
+    <string name="status_off">Off</string>
     <string name="slot_top">Top</string>
     <string name="slot_left">Left</string>
     <string name="slot_background">Live Mandelbrot</string>

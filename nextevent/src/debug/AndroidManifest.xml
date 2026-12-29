@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <receiver android:name=".SetFakeEvents" android:exported="true" />
+        <!-- Emulator tests of the quick alarm (DENSE-qndvnv): set one N s out, open its screens from adb. -->
+        <receiver android:name=".SetQuickAlarm" android:exported="true" android:directBootAware="true" />
+        <activity android:name=".QuickAlarmActivity" android:exported="true" tools:replace="android:exported" />
+        <activity android:name=".RingActivity" android:exported="true" tools:replace="android:exported" />
+    </application>
+</manifest>

@@ -1,4 +1,9 @@
+<!-- Alarm clock, outlined so the hands show (magic-todo 321j; the 5.1 icon was a filled disc that
+     hid its hands and read as a white blob at 30 px): ring, hands at 3 o'clock, two bells, two legs. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M12,4a8,8 0,1 0,0 16a8,8 0,0 0,0 -16zM12.5,8h-1.5v5l4,2.4l0.8,-1.2l-3.3,-2z M3.5,6.5l3,-3l1,1l-3,3z M20.5,6.5l-3,-3l-1,1l3,3z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,5a8,8 0,1 0,0 16a8,8 0,1 0,0 -16z M12,6.8a6.2,6.2 0,1 1,0 12.4a6.2,6.2 0,1 1,0 -12.4z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M11.15,8.6h1.7v4.4h-1.7z M11.15,12.15h3.9v1.7h-3.9z M2.4,7.6A4.3,4.3 0,0 1,7.6 2.4z M21.6,7.6A4.3,4.3 0,0 0,16.4 2.4z M6.3,18.4l1.25,1.15l-1.9,2.1l-1.25,-1.15z M17.7,18.4l-1.25,1.15l1.9,2.1l1.25,-1.15z" />
 </vector>

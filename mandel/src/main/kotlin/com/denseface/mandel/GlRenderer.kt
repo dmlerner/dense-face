@@ -186,16 +186,19 @@ class GlRenderer(
     }
 
     /**
-     * Renders one frame: the Mandelbrot view centred on ([cx], [cy]), or with [julia] the set J([cx] + i[cy])
-     * centred on 0; either way the view is 3 * 2^-[z] wide. Pbuffer: blocks until the pixels are read back and returns them as a new Bitmap.
+     * Renders one frame: the view centred on ([cx], [cy]), 3 * 2^-[z] wide, of the Mandelbrot set, or with
+     * [julia] of J([cr] + i[ci]). Pbuffer: blocks until the pixels are read back and returns them as a new Bitmap.
      * Window: waits for the GPU (so the governor sees the real cost), swaps, returns null.
      */
-    fun render(cx: Double, cy: Double, z: Double, angle: Double): Bitmap? {
+    fun render(cx: Double, cy: Double, z: Double, angle: Double, cr: Double = 0.0, ci: Double = 0.0): Bitmap? {
         val t0 = System.nanoTime()
         setScale(governor.scale)
         setPalette()
         val nMax = governor.nMax
-        if (julia) GLES30.glUniform2f(u("uC"), cx.toFloat(), cy.toFloat())
+        if (julia) {
+            GLES30.glUniform2f(u("uC"), cr.toFloat(), ci.toFloat())
+            GLES30.glUniform2f(u("uCtr"), cx.toFloat(), cy.toFloat())
+        }
         else GLES30.glUniform1i(u("uRefLen"), uploadOrbit(cx, cy, nMax))
         GLES30.glUniform1i(u("uMax"), nMax)
         val pitch = 3.0 * Math.pow(2.0, -z) / (2 * radius)

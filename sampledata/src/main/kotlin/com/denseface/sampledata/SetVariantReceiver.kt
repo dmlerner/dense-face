@@ -20,7 +20,7 @@ class SetVariantReceiver : BroadcastReceiver() {
         listOf(
             AlarmService::class, StopwatchService::class, DayDateService::class, CalendarService::class,
             NoiseService::class, StepsService::class, BatteryService::class, WeatherService::class,
-            TimerService::class,
+            TimerService::class, BackgroundService::class,
         ).forEach {
             ComplicationDataSourceUpdateRequester
                 .create(context, ComponentName(context, it.java))
