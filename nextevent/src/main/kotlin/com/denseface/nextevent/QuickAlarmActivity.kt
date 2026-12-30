@@ -12,7 +12,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,6 +47,7 @@ import java.time.ZoneId
  */
 class QuickAlarmActivity : ComponentActivity() {
     private var pending by mutableStateOf<List<LocalDateTime>>(emptyList())
+    private var needsFullScreen by mutableStateOf(false)
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) finish() else Toast.makeText(this, "Without notifications the alarm can't ring", Toast.LENGTH_LONG).show()
     }
@@ -54,28 +55,36 @@ class QuickAlarmActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         QuickAlarm.schedule(this) // heals a lost registration
-        pending = QuickAlarm.pending(this)
+        refreshState()
         setContent { MaterialTheme { Screen() } }
     }
 
     override fun onResume() {
         super.onResume()
+        refreshState()
+    }
+
+    private fun refreshState() {
         pending = QuickAlarm.pending(this)
+        needsFullScreen = !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
     }
 
     @Composable
     private fun Screen() {
-        val needsFullScreen = !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
         // No clock on the picker: it would sit on top of the picker's own "Hour" / "Minute" label.
         AppScaffold(timeText = { if (needsFullScreen) TimeText() }) {
             if (needsFullScreen) {
                 PermissionScreen()
             } else {
                 val initialTime = remember { QuickAlarm.defaultPickerTime() }
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                // Overlay Cancel in the top header zone so TimePicker always keeps its full height
+                // (a Column shrinks the picker wheels from ~210 px to ~102 px, cutting off swipe room).
+                Box(modifier = Modifier.fillMaxSize()) {
+                    TimePicker(
+                        modifier = Modifier.fillMaxSize(),
+                        initialTime = initialTime,
+                        onTimePicked = { picked(it) },
+                    )
                     val next = pending.firstOrNull()
                     if (next != null) {
                         val extra = if (pending.size > 1) " (+${pending.size - 1})" else ""
@@ -85,16 +94,13 @@ class QuickAlarmActivity : ComponentActivity() {
                                 pending = QuickAlarm.pending(this@QuickAlarmActivity)
                                 Toast.makeText(this@QuickAlarmActivity, "Cancelled ${label(next)}", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 4.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(),
                             label = { Text("Cancel ${label(next)}$extra") },
                         )
                     }
-                    TimePicker(
-                        modifier = Modifier.weight(1f),
-                        initialTime = initialTime,
-                        onTimePicked = { picked(it) },
-                    )
                 }
             }
         }

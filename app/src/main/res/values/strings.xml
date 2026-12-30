@@ -2,10 +2,14 @@
 <resources>
     <string name="app_name">Dense</string>
     <string name="mode">Look</string>
-    <string name="mode_color">Color</string>
+    <string name="mode_color">Full color</string>
     <string name="mode_mono">Monochrome</string>
-    <string name="theme">Color</string>
-    <string name="status">Status colours</string>
+    <string name="mode_grey">Greyscale</string>
+    <string name="aod">Always-on display</string>
+    <string name="aod_full">Full AOD</string>
+    <string name="aod_simple">Simple AOD</string>
+    <string name="theme">Color theme</string>
+    <string name="status">Status colors</string>
     <string name="theme_soft">Soft white</string>
     <string name="theme_warm">Warm white</string>
     <string name="theme_ice">Ice</string>
@@ -14,7 +18,7 @@
     <string name="theme_rose">Rose</string>
     <string name="theme_lilac">Lilac</string>
     <string name="theme_red">Night red</string>
-    <string name="status_on">Colour coded</string>
+    <string name="status_on">Color coded</string>
     <string name="status_night">Night</string>
     <string name="status_grey">Greyscale</string>
     <string name="status_off">Off</string>

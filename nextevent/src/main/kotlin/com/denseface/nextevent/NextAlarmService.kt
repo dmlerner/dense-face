@@ -31,7 +31,7 @@ import java.util.Locale
  * RANGED_VALUE (Dense's top slot asks for it first): the same text and title, value = minutes until it
  * rings, counting down live (a dynamic value), max ALARM_MAX, which tells the face to colour the time
  * by how soon it is (the next event's countdown scale). No alarm: text "Set" (the face shows the alarm
- * icon only). Tap: the quick-alarm screen (2.0, QuickAlarmActivity), which links on to Clock's list.
+ * icon only). Tap: the one-off alarm time picker (QuickAlarmActivity).
  */
 class NextAlarmService : SuspendingComplicationDataSourceService() {
 
@@ -55,7 +55,7 @@ class NextAlarmService : SuspendingComplicationDataSourceService() {
             DateTimeFormatter.ofPattern("EEE", Locale.getDefault()).format(Instant.ofEpochMilli(it).atZone(zone))
         }
         val desc = txt(if (at == null) "No alarm set" else "Next alarm ${listOfNotNull(day, time).joinToString(" ")}")
-        // 2.0 (DENSE-qndvnv): always the quick-alarm screen, which also links to the alarm's own app.
+        // 2.0 (DENSE-qndvnv): always the quick-alarm time picker.
         val tap = QuickAlarm.showPI(this)
         val icon = MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.ic_alarm)).build()
         return when (type) {

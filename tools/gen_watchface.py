@@ -54,15 +54,18 @@ THEMES = [(k, label, scaled(t), scaled(d, DIM_SCALE), scaled(acc), tr)
 # Their own setting (Edit > Status colours), since a WFF ColorOption holds at most 5 colours: "Night"
 # goes with the Night red theme (no blue or green), "Off" draws them all in the Soft white text colour.
 STATUS = [
-    ("on", "Colour coded", "#FFFF6450", "#FFFFC040", "#FF5ED67A", "#FF5AB4FF"),
+    ("on", "Color coded", "#FFFF6450", "#FFFFC040", "#FF5ED67A", "#FF5AB4FF"),
     ("night", "Night", "#FF8A2216", "#FFD05030", "#FFE8A848", "#FFE8A848"),
     # 5.1 (magic-todo r96n, Alex: "give a toggle somewhere for a greyscale mode"): no hue anywhere, but
     # the information stays, as brightness: bad dark, good bright; cool (rain, weekend, every other
     # steps lap) a mid grey that still tells a lap from the full-green one under it. Pair with Soft white.
-    ("grey", "Greyscale", "#FF5E5E5E", "#FF9E9E9E", "#FFF0F0F0", "#FF808080"),
+    # 6.4 (magic-todo fmxh): lifted the dark end so BAD/COOL stay legible on OLED black (#5E5E5E scaled
+    # to #515151 was too close to #000000; now #949494 -> #7F7F7F).
+    ("grey", "Greyscale", "#FF949494", "#FFC4C4C4", "#FFFFFFFF", "#FFB0B0B0"),
     ("off", "Off", *["#FFE2E2E2"] * 4),
 ]
 STATUS = [(k, label, *(scaled(c) for c in cols)) for k, label, *cols in STATUS]
+GREY_BAD, GREY_MID, GREY_GOOD, GREY_COOL = next(cols for k, _label, *cols in STATUS if k == "grey")
 TEXT = "[CONFIGURATION.theme.0]"
 DIM = "[CONFIGURATION.theme.1]"
 ACCENT = "[CONFIGURATION.theme.2]"
@@ -94,13 +97,86 @@ def _one_child(xml: str, w: float, h: float) -> str:
         return f'<Group {a(name="b", x=0, y=0, width=w, height=h)}>{xml}</Group>'
 
 
-def mono_switch(mono_xml: str, color_xml: str, w: float = W, h: float = W) -> str:
-    """Render mono_xml when Look is Monochrome, else color_xml."""
-    return (f'<Group {a(name="ms", x=0, y=0, width=w, height=h)}>'
-            f'<ListConfiguration id="mode">'
-            f'<ListOption id="mono">{_one_child(mono_xml, w, h)}</ListOption>'
-            f'<ListOption id="color">{_one_child(color_xml, w, h)}</ListOption>'
-            f'</ListConfiguration></Group>')
+def _as_grey(color_xml: str) -> str:
+    """Map status and theme tokens to pure-OLED status-coded greyscale (6.5, magic-todo y5p3)."""
+    for src_tok, dst_col in (
+        (BAD, GREY_BAD), (MID, GREY_MID), (GOOD, GREY_GOOD), (COOL, GREY_COOL),
+        (TEXT, MONO_PRI), (DIM, MONO_SEC), (ACCENT, MONO_ARC), (TRACK, MONO_TRACK),
+    ):
+        color_xml = color_xml.replace(src_tok, dst_col)
+    return color_xml
+
+
+def mono_switch(mono_xml: str, color_xml: str, w: float = W, h: float = W,
+                grey_xml: str | None = None) -> str:
+    """Render mono_xml in Monochrome, status-coded greyscale in Greyscale, else color_xml."""
+    if grey_xml is None:
+        grey_xml = _as_grey(color_xml) if "[CONFIGURATION.status." in color_xml else mono_xml
+    return _look_switch({"mono": mono_xml, "grey": grey_xml, "color": color_xml}, w, h)
+
+
+def _elements(xml: str) -> list[str]:
+    """xml split into its top-level elements."""
+    out, depth, start = [], 0, 0
+    for m in re.finditer(r"<!\[CDATA\[.*?\]\]>|<(/?)[A-Za-z][^>]*?(/?)>", xml, re.S):
+        if m.group(0).startswith("<!"):
+            continue
+        if depth == 0:
+            start = m.start()
+        if not m.group(2):
+            depth += -1 if m.group(1) else 1
+        if depth == 0:
+            out.append(xml[start:m.end()])
+    assert depth == 0 and "".join(out) == xml.strip(), xml[:80]
+    return out
+
+
+def _branches(cond: str) -> tuple[str, list[str]]:
+    """A condition()'s <Expressions> element, and the content of each Compare plus the Default ("" if none)."""
+    exprs, *rest = _elements(cond[len("<Condition>"):-len("</Condition>")])
+    bodies = [r[r.index(">") + 1:r.rindex("<")] for r in rest]
+    return exprs, bodies if rest[-1].startswith("<Default>") else bodies + [""]
+
+
+def _look_switch(looks: dict[str, str], w: float, h: float) -> str:
+    """The Look's ListConfiguration, with any Condition moved outside it (Condition > Look, never
+    Look > Condition). A Condition inside a ListOption stays on its Default after switching between two
+    Dense favorites, until its expression's value changes: the weather arc and icon stayed white
+    (DENSE-t9132h, reproduced on the emulator). One outside is evaluated right after the switch."""
+    if not any("<Condition>" in x for x in looks.values()):
+        return (f'<Group {a(name="ms", x=0, y=0, width=w, height=h)}><ListConfiguration id="mode">'
+                + "".join(f'<ListOption id="{k}">{_one_child(x, w, h)}</ListOption>' for k, x in looks.items())
+                + '</ListConfiguration></Group>')
+    # Each look as runs: a Condition alone, or neighbouring other elements together.
+    runs = {}
+    for k, x in looks.items():
+        runs[k] = []
+        for e in _elements(x):
+            if e.startswith("<Condition>") or not runs[k] or runs[k][-1].startswith("<Condition>"):
+                runs[k].append(e)
+            else:
+                runs[k][-1] += e
+    # Looks with the same Conditions in the same places share them; the others get their own.
+    shapes: dict[tuple, list[str]] = {}
+    for k, rs in runs.items():
+        if rs:
+            shape = tuple(_branches(r)[0] if r.startswith("<Condition>") else "" for r in rs)
+            shapes.setdefault(shape, []).append(k)
+    out = ""
+    for shape, ks in shapes.items():
+        for i, exprs in enumerate(shape):
+            here = {k: runs[k][i] if k in ks else "" for k in looks}
+            if not exprs:
+                out += _look_switch(here, w, h)
+                continue
+            bodies = {k: _branches(x)[1] if x else None for k, x in here.items()}
+            n = len(next(b for b in bodies.values() if b))
+            sw = [{k: b[c] if b else "" for k, b in bodies.items()} for c in range(n)]
+            xml = [_look_switch(x, w, h) if any(x.values()) else "" for x in sw]
+            out += (f"<Condition>{exprs}"
+                    + "".join(f'<Compare expression="c{c}">{x}</Compare>' for c, x in enumerate(xml[:-1]))
+                    + (f"<Default>{xml[-1]}</Default>" if xml[-1] else "") + "</Condition>")
+    return out
 
 
 def faded(part: str, alpha: str) -> str:
@@ -757,6 +833,7 @@ DIAG = ""  # --diag: long-press bisection builds (DENSE-2n0m48)
 DEFAULT_THEME = THEMES[0][0]
 DEFAULT_STATUS = "on"
 DEFAULT_MODE = "color"
+DEFAULT_AOD = "full"
 SAMPLE_TYPES: dict = {}
 WEATHER_AVAILABLE = "[WEATHER.IS_AVAILABLE] == 1"  # --force-weather: always (emulators have no weather)
 SAMPLE_PERSONAS = {  # real provider -> (persona service, normal type)
@@ -773,13 +850,15 @@ SAMPLE_PERSONAS = {  # real provider -> (persona service, normal type)
 
 
 def parse_args() -> bool:
-    global SAMPLE, SAMPLE_TYPES, DEFAULT_THEME, DEFAULT_STATUS, DEFAULT_MODE, WEATHER_AVAILABLE, DIAG, ALARM_RESET
+    global SAMPLE, SAMPLE_TYPES, DEFAULT_THEME, DEFAULT_STATUS, DEFAULT_MODE, DEFAULT_AOD, WEATHER_AVAILABLE, DIAG, ALARM_RESET
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample", action="store_true", help="use the sampledata personas as default providers")
     ap.add_argument("--theme", choices=[t[0] for t in THEMES], help="default color theme (for previews)")
     ap.add_argument("--status", choices=[t[0] for t in STATUS], help="default status colours (for previews)")
-    ap.add_argument("--mono", action="store_true", help="default Monochrome toggle ON (for previews)")
+    ap.add_argument("--mode", choices=("color", "mono", "grey"), help="default Look mode (for previews)")
+    ap.add_argument("--mono", action="store_true", help="default Monochrome toggle ON (shorthand for --mode mono)")
+    ap.add_argument("--aod", choices=("full", "simple"), help="default Always-on display mode (for previews)")
     ap.add_argument("--sample-types", help="7 comma-separated types, slot order top,left,bottom,nw,ne,se,timer")
     ap.add_argument("--force-weather", action="store_true", help="preview: draw the weather extras even without weather data")
     ap.add_argument("--fake-sky", metavar="HI,LO,RAIN,UV,SUNSET_MIN,MOON_POS[,TEMP[,CONDITION]]",
@@ -815,8 +894,12 @@ def parse_args() -> bool:
     SAMPLE = a_.sample
     DEFAULT_THEME = a_.theme or DEFAULT_THEME
     DEFAULT_STATUS = a_.status or DEFAULT_STATUS
-    if a_.mono:
+    if a_.mode:
+        DEFAULT_MODE = a_.mode
+    elif a_.mono:
         DEFAULT_MODE = "mono"
+    if a_.aod:
+        DEFAULT_AOD = a_.aod
     if a_.sample_types:
         types = a_.sample_types.split(",")
         if len(types) != 7:
@@ -1640,7 +1723,10 @@ def moved_readout() -> str:
 # but packages are what the watch has for sure.
 WEATHER_APP = "com.google.android.apps.weather"
 CALENDAR_APP = "com.google.android.calendar"
-CLOCK_APP = "com.google.android.deskclock"  # opens on the alarm list
+# The time opens the same one-off alarm picker as the alarm slot right above it (6.9, magic-todo gsg9):
+# it used to open Clock, so a tap a few px below the small alarm icon landed on Clock's alarm list.
+# QuickAlarmActivity is Next event's launch activity (CATEGORY_INFO), so the package name opens it.
+ALARM_APP = "com.denseface.nextevent"
 # Seated / walk readout -> today's steps graph (6.0, magic-todo qkre, Alex: "open up a graph of steps
 # over time today when I touch it"). Live Mandelbrot's StepsActivity is the package's launch activity
 # (CATEGORY_INFO), so the package name opens the graph, not the Mandelbrot viewer.
@@ -1665,7 +1751,7 @@ def sector_box(a0: float, a1: float) -> tuple[float, float, float, float]:
 
 def tap_targets() -> str:
     """Battery -> battery status, sunset/UV/moon -> Weather, W/D dates -> Calendar, digital time ->
-    Clock, unread count -> messages, seated / walk readout -> steps today. These come before the slots in the document, and where a box
+    alarm picker, unread count -> messages, seated / walk readout -> steps today. These come before the slots in the document, and where a box
     overlaps a slot's tap box the slot wins (checked on the emulator), so no slot loses its own tap."""
     s = BATT_ARC[0]
     bx0, by0, bx1, by1 = sector_box(s, s + ARC_LABEL_SPAN_BOTTOM)
@@ -1680,7 +1766,7 @@ def tap_targets() -> str:
             + tap_box("tap_moon", MOON_CX - m, my0, MOON_CX + m, MOON_CY + m, WEATHER_APP)
             + tap_box("tap_dates", DATES_X0, ROW_Y, DATES_X1 + DAY_L1_W, my0, CALENDAR_APP)
             + tap_box("tap_dates_l2", DATES_X0, my0, MOON_CX - m, ROW_Y + SLOT_H, CALENDAR_APP)
-            + tap_box("tap_time", C - TIME_TAP_W / 2, TIME_Y, C + TIME_TAP_W / 2, TIME_Y + TIME_H, CLOCK_APP)
+            + tap_box("tap_time", C - TIME_TAP_W / 2, TIME_Y, C + TIME_TAP_W / 2, TIME_Y + TIME_H, ALARM_APP)
             + tap_box("tap_unread", UNREAD_X, TIME_Y, UNREAD_X + SIDE_W, TIME_Y + 52, "MESSAGE")
             + tap_box("tap_moved", max(mx0, C + TIME_TAP_W / 2), my0_, mx1, my1_, STEPS_APP))
 
@@ -1761,13 +1847,32 @@ def build() -> str:
     # clock's 25 PartTexts (halo copies), and every PartText adds to the cold load after Bedtime mode.
     time = clock("([IS_24_HOUR_MODE] == 1 ? [HOUR_0_23] : [HOUR_1_12])")
 
-    def hands_draw(col: str) -> str:
-        return (hand("hour", *HOUR_HAND, "([HOUR_0_11] + [MINUTE] / 60) * 30", col)
-                + hand("minute", *MINUTE_HAND, "([MINUTE] + [SECOND] / 60) * 6", col)
+    def hands_draw(col: str, prefix: str = "") -> str:
+        return (hand(f"{prefix}hour", *HOUR_HAND, "([HOUR_0_11] + [MINUTE] / 60) * 30", col)
+                + hand(f"{prefix}minute", *MINUTE_HAND, "([MINUTE] + [SECOND] / 60) * 6", col)
                 + f'<PartDraw {a(x=C - 7, y=C - 7, width=14, height=14)}>'
                   f'<Ellipse {a(x=0, y=0, width=14, height=14)}><Fill {a(color=col)}/></Ellipse>'
                   f'<Ellipse {a(x=4, y=4, width=6, height=6)}><Fill color="#FF000000"/></Ellipse></PartDraw>')
     hands = mono_switch(hands_draw(MONO_HI), hands_draw(ACCENT))
+    # Simple AOD (6.6, magic-todo hm69, Alex: "always on display is very simple, just digital and
+    # analog time, and then everything else comes back only in active / I touched it mode"): in
+    # interactive mode this group has alpha=0 (completely transparent, zero impact on complications
+    # or taps); in AMBIENT its alpha becomes 255, covering everything behind it in OLED black and
+    # drawing the analog hands right below the digital time (which is the last layer with its halo).
+    aod_hands = mono_switch(hands_draw(MONO_HI, "aod_"), hands_draw(ACCENT, "aod_"))
+    aod_overlay = (
+        '<ListConfiguration id="aod">'
+        f'<ListOption id="full"><Group {a(name="aod_full", x=0, y=0, width=1, height=1)}/></ListOption>'
+        '<ListOption id="simple">'
+        f'<Group {a(name="aod_simple", x=0, y=0, width=W, height=W, alpha=0)}>'
+        '<Variant mode="AMBIENT" target="alpha" value="255"/>'
+        f'<PartDraw {a(name="aod_cover", x=0, y=0, width=W, height=W)}>'
+        f'<Rectangle {a(x=0, y=0, width=W, height=W)}><Fill color="#FF000000"/></Rectangle></PartDraw>'
+        f'{aod_hands}'
+        '</Group>'
+        '</ListOption>'
+        '</ListConfiguration>'
+    )
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<!-- GENERATED by tools/gen_watchface.py. Edit that, not this. -->\n'
@@ -1778,6 +1883,11 @@ def build() -> str:
         f'<ListConfiguration {a(id="mode", displayName="@string/mode", defaultValue=DEFAULT_MODE)}>'
         '<ListOption id="color" displayName="@string/mode_color"/>'
         '<ListOption id="mono" displayName="@string/mode_mono"/>'
+        '<ListOption id="grey" displayName="@string/mode_grey"/>'
+        '</ListConfiguration>'
+        f'<ListConfiguration {a(id="aod", displayName="@string/aod", defaultValue=DEFAULT_AOD)}>'
+        '<ListOption id="full" displayName="@string/aod_full"/>'
+        '<ListOption id="simple" displayName="@string/aod_simple"/>'
         '</ListConfiguration>'
         f'<ColorConfiguration {a(id="theme", displayName="@string/theme", defaultValue=DEFAULT_THEME)}>{themes}</ColorConfiguration>'
         f'<ColorConfiguration {a(id="status", displayName="@string/status", defaultValue=DEFAULT_STATUS)}>{statuses}</ColorConfiguration>'
@@ -1786,6 +1896,7 @@ def build() -> str:
         f'{background_slot(stub=DIAG in ("nobg", "bare"))}'
         f'<Group {a(name="hands", x=0, y=0, width=W, height=W)}>{hands}</Group>'
         f"{battery_arc()}{sky()}{'' if DIAG in ('notaps', 'bare') else tap_targets()}{arcs}{rects}{info_lines()}"
+        f'{aod_overlay}'
         f'<Group {a(name="time", x=0, y=0, width=W, height=W)}>{time}</Group>'
         '</Scene></WatchFace>\n')
 
@@ -1806,5 +1917,9 @@ def pretty(src: str) -> str:
 
 if __name__ == "__main__":
     PRETTY = parse_args()
-    OUT.write_text(pretty(build()) if PRETTY else build())
+    xml_ = build()
+    # Such a Condition sticks on its Default after switching favorites (see _look_switch).
+    import xml.etree.ElementTree as ET
+    assert ET.fromstring(xml_.encode()).find(".//ListOption//Condition") is None, "Condition inside a ListOption"
+    OUT.write_text(pretty(xml_) if PRETTY else xml_)
     print(f"wrote {OUT}")

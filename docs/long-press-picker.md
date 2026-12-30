@@ -4,6 +4,15 @@ Alex reported on 2026-11-17 (magic-todo w5yh) that touching and holding the Dens
 no face picker, so no way to reach Edit. This file collects what is known, so nobody has to dig it
 out of ticket comments again.
 
+## Cause found (2026-12-29, DENSE-lj3bkh): a watch setting was off
+
+On the new watch `settings get global gesture_touch_and_hold_watchface_enabled` was `0`. An adb
+long-press then did nothing and sysui logged `[WFP2Module]Long press on WF disabled.` After
+`settings put global gesture_touch_and_hold_watchface_enabled 1` the same press opened the picker
+with the pencil button. Left at `1`. Nothing in Dense was wrong. An editor session recorded in
+`../wearinterval2/docs/redeploy-2026-12.md` found it at `0` and put it back to `0`; don't restore
+that value. If long-press stops working again, check this setting first.
+
 ## Evidence (as of 2026-11-25)
 
 | Where | Face | Long-press by | Picker? |
@@ -16,6 +25,13 @@ out of ticket comments again.
 | New watch, 11-25 | Dense (installed build, Mandelbrot slot), at 240,320 | adb swipe 1.5 s | **yes**: face shrinks, "Dense" title, remove and pencil buttons |
 
 Conclusion (2026-11-25): long-press works on the new watch. The old-watch failures predate its replacement on 11-24; DENSE-2n0m48 is moot.
+
+## Regression / follow-up (2026-12-29, magic-todo fmxh)
+
+Alex reported on the new watch that finger long-press on Dense still does not open the face picker
+(he had to switch Look to Monochrome from the Pixel Watch phone app instead). Prior 11-25 testing
+only verified `adb input swipe` long-press, not a real finger touch. Queued a `Watch: watch on adb`
+ticket to capture sysui/wearservices logcat during a long-press alongside the green-shoe check.
 
 Ruled out:
 

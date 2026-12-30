@@ -77,10 +77,13 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   one-time alarms after they ring even when made with SET_ALARM + SKIP_UI (emulator, 2026-12-04).
 - **Quick alarm** (Next event 2.0, DENSE-qndvnv; Alex: "one off alarms instead of alarms that
   clutter up a list forever"). Tap the alarm slot: since 2.4 (magic-todo kf9x), it always opens the
-  one-off alarm time picker directly (starting at the last time picked, 7:00 AM the first time; the
+  one-off alarm time picker directly (defaulting to the current time since 2.3, magic-todo 0vw0; the
   next time the clock reads it, today or tomorrow) and has no link to Clock's recurring alarms.
-  When one or more quick alarms are pending, a compact **Cancel 7:00AM** button sits at the top of
-  the picker to cancel the next one. Since 2.1 (magic-todo vcgr) several quick alarms can be
+  When one or more quick alarms are pending, a compact **Cancel 7:00AM** button overlays the top
+  header (since 2.6, magic-todo 6ab3, so it never squishes the time-picker wheels) to cancel the next
+  one. Next event 2.6 also turns on R8 minification for release builds, bumps Wear Compose Material 3
+  to 1.5.6 (`b/418192973` picker scroll fix), and deploys release + AOT `speed` compilation (2.2–2.5
+  had been installed as debug builds, which run in ART's slow interpreter on Pixel Watch 5). Since 2.1 (magic-todo vcgr) several quick alarms can be
   pending; picking a minute that is already set doesn't double it. Only the earliest is registered with AlarmManager (so the slot shows the next
   one); when it rings the next is registered. Two due at once, or one coming due while another rings,
   ring as one (the ring restarts its 10 minutes). Snooze and Dismiss affect only the ringing one.
@@ -424,23 +427,52 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
   Setting: touch and hold the face until it shrinks into the face picker, then the pencil (Edit) >
   Status colours (or the phone's Pixel Watch app > Watch faces > Dense > Customize): Colour coded (default), Night (dark red to amber, no blue or green; pair it with the Night red theme), Greyscale (5.1, magic-todo r96n: no hue anywhere, the same information as brightness, dim grey = bad, bright = good, mid grey for rain / weekend / extra steps laps; pair it with Soft white, and set the Mandelbrot's Colours to Greyscale too), Off. It is
   its own setting because a WFF ColorOption holds at most 5 colours. docs/screenshots/watch-4.1.png.
-- **Monochrome look** (6.3, magic-todo n05t, Alex: "classier looking by not having the vomit of color
-  like just straight black and white or maybe a little bit of grayscale ... toggle this easily on the
-  watch"): a top-level **Look** setting (`ListConfiguration id="mode"`, first page of Edit) with
-  **Color** (default) and **Monochrome**. One tap (or crown turn) on the first Edit screen flips the
-  whole face to pure OLED black with four neutral grayscale tiers by visual hierarchy (not good/bad
-  status): crisp platinum white (`#DCDCDC`) for time, hands, next event title, in-event time and steps
-  lap 2+; soft white (`#C2C2C2`) for corner values, timer/stopwatch/unread/moved, moon and icons;
-  brushed silver (`#9E9E9E`) for bezel progress arcs and timer ring; cool medium grey (`#868686`) for
-  alarm time, dates (`W53`/`Dec 28`/`Q4`/`Mon`), event time/countdown and bezel extras (`UV`, sunset,
-  high/low, rain); charcoal (`#3A3A3A`) for tracks. Monochrome overrides any Color theme or Status
-  colours choice, hides any Mandelbrot/Julia background image (keeping unread and since-moved), and
-  replaces Fitbit's green shoe drawable with Dense's own monochrome `shoe_glyph`. Switching back to
-  Color restores every previous setting untouched. Also fixes the Color and Status colours option
-  labels on Wear OS 6 (`@string/...` resources instead of raw strings, which Wear OS 6 rendered as
-  "1st option"). Because `MultipleInstancesAllowed` is true, you can also add a second Dense instance
-  in the watch face picker (`+ Add new`) set to Monochrome for swipe-between switching.
+- **Monochrome and Greyscale looks** (6.3, magic-todo n05t; 6.5, magic-todo y5p3): a top-level **Look**
+  setting (`ListConfiguration id="mode"`, first page of Edit) with three options:
+  - **Full color** (default): uses your chosen **Color theme** (page 3), **Status colors** (page 4),
+    Live Mandelbrot background, and Fitbit's shoe icon.
+  - **Monochrome**: pure OLED black with four neutral grayscale tiers by visual hierarchy (not good/bad
+    status): platinum white (`#DCDCDC`) for time, hands, next event title, in-event time and steps lap 2+;
+    soft white (`#C2C2C2`) for corner values, timer/stopwatch/unread/moved, moon and icons; brushed silver
+    (`#9E9E9E`) for bezel progress arcs and timer ring; cool medium grey (`#868686`) for alarm time, dates
+    (`W53`/`Dec 28`/`Q4`/`Mon`), event time/countdown and bezel extras (`UV`, sunset, high/low, rain);
+    charcoal (`#3A3A3A`) for tracks. Hides any Mandelbrot/Julia background (keeping unread and since-moved)
+    and swaps Fitbit's green shoe for Dense's monochrome `shoe_glyph`.
+  - **Greyscale** (6.5, magic-todo y5p3): pure OLED black (hides Mandelbrot/Julia) and grey `shoe_glyph`
+    (no green shoe), with status-coded greyscale brightness (good `#DBDBDB`, mid `#A9A9A9`, cool `#979797`,
+    bad `#7F7F7F`). Previously Greyscale only existed under page 3 (`Status colours`), which did nothing
+    while `Look` was Monochrome and left the colorful Mandelbrot + green shoe visible while `Look` was Color.
+  Page 2 is **Always-on display** (below), page 3 is labeled **Color theme** (was `Color`, which collided
+  with page 1's pill), and page 4 is **Status colors** (for Full color mode; all option IDs are preserved).
+  On Wear OS 6/7, the on-watch editor shows only the current option pill at the bottom (vertical swipes do
+  nothing): tap the bottom pill to open the named list, or turn the crown to cycle options, then press the
+  crown to confirm. Because `MultipleInstancesAllowed` is true, you can also keep multiple Dense favorites in
+  the watch face picker (`+ Add new`), e.g. Full color and Monochrome, and switch with long-press > swipe > tap.
   docs/screenshots/monochrome-6.3.png (normal, stress, ambient, and the Edit Look toggle on DenseW6).
+- **Colour after switching favorites** (6.8, DENSE-t9132h): switching Monochrome > Full color left the
+  weather arc's fill and icon white. A WFF `Condition` inside a `ListOption` stays on its `Default` after a
+  switch between two Dense favorites, until its expression's value changes (reproduced on DenseW6; one
+  outside the `ListConfiguration` is evaluated right away). `mono_switch()` now always writes Condition >
+  Look, never Look > Condition (also for the step laps, moon, locked stand-ins), and the generator refuses
+  to write a file that breaks this. To test a switch on the emulator, add a second Dense in the picker
+  (`+ Add new`); weather needs a live stand-in, as the constant from `--force-weather` isn't one:
+  replace `1 == 1` in the XML with `[BATTERY_PERCENT] >= 0`. In the picker, the round arrows reorder; swipe.
+- **Always-on display: Full AOD / Simple AOD** (6.6, magic-todo hm69, Alex: "always on display is very
+  simple, just digital and analog time, and then everything else comes back only in active / I touched it
+  mode"): `ListConfiguration id="aod"` on Edit **page 2** (right after Look), independent of Look and Color
+  theme:
+  - **Full AOD** (default): keeps all complications, arcs, dates, sky, and battery visible in ambient mode
+    (only dark tracks and Live Mandelbrot hide).
+  - **Simple AOD**: in ambient mode, covers the face behind the digital time in pure OLED black (`#FF000000`)
+    and draws only the analog hands (hour, minute, center dot) underneath the haloed digital time, respecting
+    the active Look/theme (`#DCDCDC` in Monochrome/Greyscale, theme text/accent in Full color). In active
+    (interactive) mode the cover group has `alpha="0"`, so every complication, arc, date, Mandelbrot frame,
+    and tap target returns unchanged. Implemented as a single `aod_simple` `<Group alpha="0">` with
+    `<Variant mode="AMBIENT" target="alpha" value="255"/>` placed right before `<Group name="time">` in
+    `tools/gen_watchface.py` (no complication slots moved or duplicated, ~1.5 KB XML overhead). On the watch:
+    long-press > pencil (Edit) > swipe left to page 2 > tap the `Full AOD` pill (or turn crown 1 click) to
+    pick `Simple AOD` > press crown to save; also under Pixel Watch app > Watch faces > Dense > Customize.
+    Generator preview flag: `--aod simple`.
   **Sizes** (same task, "maybe things could be a little bit bigger"): the face is at its width limit.
   The bezel's weather/sky texts at 27 instead of 25 came out "UV…", "10…", "104/…" in the stress
   variant, and the event's second line already ends in "…" for "10:00 – 11:30 AM" at 31, so 4.0 keeps
@@ -501,7 +533,7 @@ Every change to the face has to keep these:
 
 Every readout on the face does something when tapped (2.4, magic-todo 6j34, Alex: "when I touch a
 complication it should always do something useful"). Each slot uses its source's own tap action:
-the stopwatch starts/pauses (double tap clears), the alarm opens Clock, the next event
+the stopwatch starts/pauses (double tap clears), the alarm opens the one-off time picker, the next event
 opens Calendar, NoiseDose, steps, weather and the timer open their apps. The face's own readouts get
 invisible WFF `<Launch>` boxes (`tap_targets()` in the generator):
 
@@ -510,8 +542,15 @@ invisible WFF `<Launch>` boxes (`tap_targets()` in the generator):
 | battery arc, glyph, % | battery status (`BATTERY_STATUS`) |
 | sunset, UV, moon | Google Weather |
 | W46 / Q4, Nov 15 / Sun | Google Calendar |
-| digital time | Clock (alarm list) |
+| digital time | the one-off alarm time picker, same as the alarm slot (6.9) |
 | unread count | messages (`MESSAGE`) |
+
+The time opened Google Clock until 6.9 (magic-todo gsg9, Alex: "used to take me straight into the
+time selector"). The alarm slot's box touches the time's, and with no alarm set the slot is only a
+small icon, so a slightly low tap landed on Clock's alarm list, one tap further from the picker. Now
+both open the picker (package `com.denseface.nextevent`, whose `QuickAlarmActivity` is its
+`CATEGORY_INFO` launch activity, so it has no app-list icon). Needs Next event 2.7. Clock itself is
+in the app list.
 
 The boxes come before the slots in the document, and where they overlap a slot's tap box the slot
 wins (checked on the emulator), so no slot loses its tap. A `Launch` target can be a package name
@@ -539,6 +578,8 @@ python3 tools/gen_watchface.py           # writes app/src/main/res/raw/watchface
 SERIAL=$(~/.claude/skills/connect-watch/connect.sh)
 adb -s $SERIAL install -r app/build/outputs/apk/release/app-release.apk
 adb -s $SERIAL install -r nextevent/build/outputs/apk/release/nextevent-release.apk
+# AOT-compile :nextevent so Compose TimePicker scrolls smoothly (never install nextevent-debug.apk on the watch)
+adb -s $SERIAL shell cmd package compile -f -m speed com.denseface.nextevent
 # quick alarm (2.0): notifications for its ring, "display over other apps" so the ring screen can open
 adb -s $SERIAL shell pm grant com.denseface.nextevent android.permission.POST_NOTIFICATIONS
 adb -s $SERIAL shell appops set com.denseface.nextevent SYSTEM_ALERT_WINDOW allow
@@ -606,6 +647,8 @@ watch stays "unplugged" and Wireless debugging stops coming on at the charger (i
 
 `emu_preview.sh OUT [variant] [generator args]` regenerates the real XML when it exits.
 docs/screenshots/ has the current face and ambient, from the emulator with sample data.
+The watch face picker's static preview is `app/src/main/res/drawable-nodpi/preview.png`: after a visible design
+change, replace it with an `emu_preview.sh` shot (426x426, sample data).
 
 **Bedtime-mode exit** (magic-todo s6z3, 7r0h; Alex: "when I switch from bedtime mode to not bedtime
 mode the watch shows a blank black face for a moment"). Cause, from the watch's log (2026-12-01): on the

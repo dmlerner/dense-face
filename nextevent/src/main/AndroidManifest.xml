@@ -75,13 +75,20 @@
             <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES"
                 android:value="com.denseface" />
         </service>
-        <!-- Quick one-off alarm (2.0, DENSE-qndvnv). Opened by the face's alarm slot. -->
+        <!-- Quick one-off alarm (2.0, DENSE-qndvnv). Opened by the face's alarm slot, and by its digital
+             time, whose tap box launches this package (gsg9): CATEGORY_INFO makes this the package's
+             launch activity without an icon in the app list. -->
         <activity
             android:name=".QuickAlarmActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="Alarm"
             android:taskAffinity=".quickalarm"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+            </intent-filter>
+        </activity>
         <!-- Direct-boot aware from here on: a reboot before the first unlock must still ring. -->
         <activity
             android:name=".RingActivity"

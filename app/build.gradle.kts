@@ -12,8 +12,8 @@ android {
         // WFF v4 needs Wear OS 6 (API 36). Alex's Pixel Watch 5 is API 37.
         minSdk = 36
         targetSdk = 36
-        versionCode = 41
-        versionName = "6.3"
+        versionCode = 47
+        versionName = "6.9"
         // -Pbench: a second copy, com.denseface.bench, that tools/mandelbrot/measure.sh installs with
         // each background mode as its default, so measuring never resets the real face's settings.
         if (project.hasProperty("bench")) applicationIdSuffix = ".bench"
