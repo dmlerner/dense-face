@@ -473,6 +473,13 @@ lit pixel carries information: no tick marks, no decorations, no "+" placeholder
     long-press > pencil (Edit) > swipe left to page 2 > tap the `Full AOD` pill (or turn crown 1 click) to
     pick `Simple AOD` > press crown to save; also under Pixel Watch app > Watch faces > Dense > Customize.
     Generator preview flag: `--aod simple`.
+    **Since 6.10 (magic-todo 6y77, Alex: "does my watch face show notifications including on the always on
+    display minimalist mode? ... I would like it to")** the unread envelope and count show in Simple AOD
+    too, where they always were (left of the time), only while there is something unread; NoiseDose and
+    the interval timer stay left out. The filtered count exists only inside the background slot, under
+    the cover, so the cover is four overlapping strips that leave that box (`UNREAD_BOX`) open. Wear
+    redraws a dimmed face once a minute, so a message that arrives while dimmed shows up on the next
+    minute, in both AOD modes. docs/screenshots/simple-aod-unread-6.10.png (emulator, NoiseDose measuring).
   **Sizes** (same task, "maybe things could be a little bit bigger"): the face is at its width limit.
   The bezel's weather/sky texts at 27 instead of 25 came out "UV…", "10…", "104/…" in the stress
   variant, and the event's second line already ends in "…" for "10:00 – 11:30 AM" at 31, so 4.0 keeps

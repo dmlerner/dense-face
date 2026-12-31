@@ -1624,19 +1624,20 @@ def info_lines() -> str:
 SYS_UNREAD = "[UNREAD_NOTIFICATION_COUNT]"
 OWN_UNREAD = "[COMPLICATION.TEXT]"  # the count as text ("0" when none)
 UNREAD_X = TIMER_RING[1] - SIDE_W / 2   # 5.9: left of the time, over the timer ring's centre
+UNREAD_GLYPH_H = 16  # envelope height (matches the old battery glyph's)
+# x, y, width, height. 5.9: centred over the interval timer's ring and ending above it (the ring
+# starts at y 167), so up level with the top of the digits.
+UNREAD_BOX = (int(UNREAD_X), TIME_Y + 2, SIDE_W, UNREAD_GLYPH_H + 2 + INFO_H)
 
 
 def unread_readout(count_expr: str) -> str:
     """Right of the time: an envelope over the count, only when there are any. count_expr is a
     number (the system's) or the background source's text."""
     text = count_expr == OWN_UNREAD
-    gh = 16  # glyph height (matches the old battery glyph's)
-    # 5.9: left of the time, centred over the interval timer's ring and ending above it (the ring
-    # starts at y 167), so up level with the top of the digits.
-    top = TIME_Y + 2
+    gh = UNREAD_GLYPH_H
+    bx, by, bw, uh = UNREAD_BOX
     # Envelope glyph drawn to match the battery's (the font's ✉ renders tiny).
     ex = (SIDE_W - 24) / 2
-    uh = gh + 2 + INFO_H
     def env_draw(col: str) -> str:
         return (f'<PartDraw {a(x=ex, y=0, width=24, height=gh)}>'
                 f'<RoundRectangle {a(x=1, y=1, width=22, height=gh - 2, cornerRadiusX=2, cornerRadiusY=2)}>'
@@ -1653,7 +1654,7 @@ def unread_readout(count_expr: str) -> str:
     # Not in the emulator sample build, whose fake notifications aren't in Wear's count.
     if text and not SAMPLE:
         some = f"{some} && {SYS_UNREAD} > 0"
-    return (f'<Group {a(name="unread", x=UNREAD_X, y=top, width=SIDE_W, height=gh + 2 + INFO_H)}>'
+    return (f'<Group {a(name="unread", x=bx, y=by, width=bw, height=uh)}>'
             f'{condition([(some, env + count)], "")}</Group>')
 
 
@@ -1859,6 +1860,16 @@ def build() -> str:
     # interactive mode this group has alpha=0 (completely transparent, zero impact on complications
     # or taps); in AMBIENT its alpha becomes 255, covering everything behind it in OLED black and
     # drawing the analog hands right below the digital time (which is the last layer with its halo).
+    # 6.10 (magic-todo 6y77, Alex: "does my watch face show notifications including on the always on
+    # display minimalist mode? I would like it to"): the cover leaves the unread readout's box open.
+    # The filtered count exists only inside the background slot, under the cover, so it can't be drawn
+    # again above it. Nothing else lit reaches that box but the hands, which are the same in both layers.
+    # The four strips overlap: edge to edge, the scaled seams let a hairline of the arc through.
+    ux, uy, uw, uh = UNREAD_BOX
+    cover = "".join(
+        f'<Rectangle {a(x=x, y=y, width=w, height=h)}><Fill color="#FF000000"/></Rectangle>'
+        for x, y, w, h in ((0, 0, W, uy), (0, 0, ux, W), (ux + uw, 0, W - ux - uw, W),
+                           (0, uy + uh, W, W - uy - uh)))
     aod_hands = mono_switch(hands_draw(MONO_HI, "aod_"), hands_draw(ACCENT, "aod_"))
     aod_overlay = (
         '<ListConfiguration id="aod">'
@@ -1866,8 +1877,7 @@ def build() -> str:
         '<ListOption id="simple">'
         f'<Group {a(name="aod_simple", x=0, y=0, width=W, height=W, alpha=0)}>'
         '<Variant mode="AMBIENT" target="alpha" value="255"/>'
-        f'<PartDraw {a(name="aod_cover", x=0, y=0, width=W, height=W)}>'
-        f'<Rectangle {a(x=0, y=0, width=W, height=W)}><Fill color="#FF000000"/></Rectangle></PartDraw>'
+        f'<PartDraw {a(name="aod_cover", x=0, y=0, width=W, height=W)}>{cover}</PartDraw>'
         f'{aod_hands}'
         '</Group>'
         '</ListOption>'
