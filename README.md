@@ -663,8 +663,8 @@ Pixel Watch, Bedtime mode makes Google's `BedtimeModeWatchFaceService` (package 
 active face, which destroys Dense; ending it sets the WFF runtime back and the runtime loads Dense from
 scratch (`Preparing WatchFaceDocument`, `WatchFaceRenderer create`, `loading time`). The screen is black
 from the swap to Dense's first frame. The emulator has no bedtime face, which is why it never showed
-there. No watch setting keeps the bedtime face away (`auto_bedtime_mode=2` is the phone sync, which also
-turns a `settings put global bedtime_mode 1` back off after ~6 s), so the face side can only load faster.
+there. No watch setting keeps the bedtime face away, so the face side can only load faster. (Bedtime also
+turned itself back off after ~6 s in that run: see "Bedtime mode cancels itself" below.)
 `tools/bedtime_reload_time.sh SERIAL [N]` toggles Bedtime N times on the device and prints each step's
 time after the swap. Medians to the first frame: 5.3 (580 KB XML, 699 PartText) 1.68 s over 9 cycles;
 5.4 1.23 s over 16 (429 KB, 674): the XML is written compact (`--pretty` for a readable copy; the
@@ -689,6 +689,21 @@ Bedtime itself still works: DND on (`zen_mode=1`), BedtimeModeController runs as
 0.0019 (minimum) while it is on. Waking the screen during Bedtime now shows Dense, dimmed, instead of
 Google's bedtime face. The package stays disabled across reboots; an OTA could re-enable it (then the black gap
 returns; rerun the test). Undo: `tools/bedtime_noswap_test.sh SERIAL undo`.
+
+**Bedtime mode cancels itself** (magic-todo kg8f, 2027-01-01; Alex: "I keep putting my watch in bedtime mode
+and the screen keeps coming back on"). Likely cause, not yet proven on the watch: Google's Auto-bedtime (Auto
+enter / Auto exit from detected sleep), Global `auto_bedtime_mode`. What is on record:
+- `auto_bedtime_mode=2` (read 11-24 to 12-01): Bedtime set by script went off by itself after 5.6 and 7.1 s (12-01).
+  `=0` (read 12-04, last reading): 8 of 8 script cycles stayed on until the script ended them.
+- `dumpsys WearConnectivityService` mode changes: Bedtime came on at 23:00 and went off 1 to 2 s later on both
+  11-24 and 11-25, returned about 3.5 min later, then went off and on again 6 more times by 08:00 on the first
+  night and twice by 00:00 on the second, mostly 3.5 to 5.5 min apart.
+- Not known: what 2 stands for exactly (an older note here called it the phone sync, a guess), what changed it to
+  0 by 12-04, and its value now. If it is still 0, look elsewhere: NoiseDose's loud alarm (`LoudAlarmActivity`
+  turns the screen on, and its channel bypasses DND), a timer or quick alarm, touch or button wakes.
+`tools/bedtime_hold_check.sh SERIAL state` saves the settings, mode history and wake reasons; `... fix` tests
+whether Bedtime holds and sets `auto_bedtime_mode` to 0 only if that is what makes it hold; `... undo 2` puts it back.
+By hand on the watch: swipe down, hold the Bedtime icon, turn off **Auto exit**.
 
 ## Previewing on the emulator
 
